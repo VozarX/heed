@@ -63,3 +63,12 @@ must find objects through the cameras.
   that picks actually hold before we trust any success numbers.
 - The wrist camera pose is a placeholder until we know the real mount.
 - The SO-101 has 5 joints plus the gripper: it can't point the gripper straight down everywhere.
+
+## Reproducible install
+
+`requirements-lock.txt` pins every dependency to the tested version (Ubuntu 22.04 / WSL2, Python 3.10):
+
+```bash
+pip install -r requirements-lock.txt
+pip install -e . --no-deps
+```
