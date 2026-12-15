@@ -37,10 +37,22 @@ Full map: `reach_map.txt` (`#` = gripper within 10 deg of vertical, `+` 30 deg, 
 4. **Real cameras** will differ from the sim ones in noise, depth holes and latency; the sim
    cameras are clean on purpose for now.
 
-## Questions for the supervisor (lab arm)
-- Which arm exactly, and is a URDF/MJCF model available? Without one we have to build it.
-- Is there a Python or ROS 2 driver, and a safe speed/torque limit for working near people?
-- Can the lab provide an RGB-D camera, and is a GPU for training available?
+## Questions for the supervisor (one meeting, with the research topic)
+Must ask:
+1. Is the project OK as my own work or part of my Master's research? Does it need his approval?
+2. Lab arm: which models and how many joints? Can I borrow one, for how long, shared or not? Driver, URDF/MJCF,
+   ROS 2 or Python SDK, payload, gripper, e-stop, safe for unattended runs?
+3. Compute: GPU cluster or lab GPUs for training? Access and quotas? A lab desktop for real-time tests?
+4. Cameras: any RGB-D cameras (RealSense, Orbbec, Kinect) to borrow, ideally a wrist-mountable one?
+Should ask:
+5. IP and publishing: who owns code and results; can I open-source and publish; does sponsor money need university sign-off?
+6. Funding: department or university student funds, competitions, lab budget; can the lab buy and lend items?
+7. Contacts: other labs (vision, manipulation, HRI) he can introduce me to.
+8. Space: a bench where a real arm and cameras can stay set up, with power and a cabinet.
+Can wait:
+9. Related work at BIT (VLAs, manipulation) so I don't duplicate it.
+10. Would he advise or co-author if the Phase 4 perception-loop results are publishable?
+11. Meeting rhythm and the progress updates he expects.
 
 ## Phase 1 starts with
 Pick-and-place from ground truth first (verify the grasp physics), then replace ground truth with

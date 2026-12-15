@@ -1,4 +1,4 @@
-# SmartArm default configuration. Units: metres, radians, seconds.
+# HEED default configuration. Units: metres, radians, seconds.
 # Frame: arm base at the origin, +x forward (the arm points along +x), +z up, table top at z = 0.
 
 arm:

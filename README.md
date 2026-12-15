@@ -1,20 +1,34 @@
-# SmartArm
+# HEED
 
 Language-controlled SO-101 robot arm. A spoken or typed instruction such as *"tidy the table: fruit in
 the bowl, blocks in the bin"* is broken into steps by an LLM, carried out by classical and VLA
 skills, and checked step by step by a perception loop (fast detector + depth, later touch sensing).
 Simulation first, then the real arm.
 
-**Status: Phase 0 done** (simulated arm, scene, hardware interface). Next: Phase 1, a classical
-pick-and-place baseline. The roadmap and SWOT live on the project whiteboard.
+**Status: Phase 0 done** (simulated arm, scene, hardware interface, tests, pinned installs).
+Next: Phase 1, a classical zero-shot pick-and-place baseline with structured results and a goal-graph
+executor. The roadmap and SWOT live on the project whiteboard. HEED = **H**ear, **E**xecute, **E**valuate, **D**ecide: the loop the system runs (and "heed" means to listen and pay attention). The Python package is still called `smartarm` for now.
+
+## How it works
+
+1. You say or type a command. A hosted LLM turns it into a **goal graph**: the relations that should be true
+   at the end, e.g. `inside(apple, bowl)`. It never outputs coordinates.
+2. The **Executive** (plain Python) checks which relations already hold, picks the next unmet one, calls a
+   skill, reads the structured `SkillResult`, and retries or asks the LLM to replan when something fails.
+3. **Skills** come in tiers behind the same `pick` / `place` signature: classical zero-shot (detector + depth +
+   IK), a VLA in a re-frame wrapper, and later a demo-conditioned skill.
+4. The **perception monitor** (detector, SAM2, depth) verifies each relation. It supervises; it never steers the arm.
+
+Details, JSON examples and the evaluation plan: [docs/architecture.md](docs/architecture.md).
 
 ## Quick start
 
-Python 3.10+. MuJoCo runs natively on Windows, macOS and Linux (no WSL needed for this phase).
+Python 3.10+. Developed on Ubuntu 22.04 under WSL2 (Windows); also runs on native Linux and macOS.
+For exact versions see "Reproducible install" below.
 
-```powershell
-python -m venv .venv
-.venv\Scripts\activate            # Linux/macOS: source .venv/bin/activate
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
 pip install -e ".[dev]"
 
 python scripts/smoke_test.py       # end-to-end check, saves images to output/
@@ -41,7 +55,8 @@ configs/default.yaml     every number you may want to change: layout, cameras, h
 assets/so101/            official SO-101 MuJoCo model (Apache-2.0, see SOURCE.md)
 scripts/                 smoke test, viewer, previews, reach analysis
 tests/
-docs/                    phase notes and the reach map
+docs/                    architecture, phase notes, reach map
+requirements-lock.txt    pinned dependency versions
 ```
 
 ## The hardware interface
