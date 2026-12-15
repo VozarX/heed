@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "smartarm"
+version = "0.0.1"
+description = "Language-controlled SO-101 robot arm: LLM planning, VLA skills, perception-based monitoring"
+requires-python = ">=3.10"
+dependencies = ["mujoco>=3.2", "numpy", "pyyaml", "pillow"]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[tool.setuptools.packages.find]
+include = ["smartarm*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
