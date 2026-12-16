@@ -143,6 +143,27 @@ class ArmInterface(ABC):
             self.set_joint_targets(q0 + (q1 - q0) * _min_jerk(i / steps))
             self.wait(1.0 / self.control_hz)
 
+    def follow_path(self, waypoints, duration: float | None = None) -> None:
+        """Blocking: pass smoothly through joint waypoints (N, 6), starting from the current targets.
+
+        One min-jerk profile over the whole path, never faster than max_joint_speed: the slowest joint
+        decides, as in move_to_joints.
+        """
+        qs = np.vstack([self.get_joint_targets(), *[self.clip(q) for q in np.atleast_2d(waypoints)]])
+        seg = np.max(np.abs(np.diff(qs, axis=0)), axis=1)
+        total = float(seg.sum())
+        if total < 1e-9:
+            return
+        duration = max(duration or 0.0, 1.875 * total / self.max_joint_speed, 1.0 / self.control_hz)
+        cum = np.concatenate([[0.0], np.cumsum(seg)])
+        steps = math.ceil(duration * self.control_hz)
+        for i in range(1, steps + 1):
+            s = _min_jerk(i / steps) * total
+            k = min(int(np.searchsorted(cum, s, side="right")) - 1, len(seg) - 1)
+            frac = 0.0 if seg[k] == 0 else (s - cum[k]) / seg[k]
+            self.set_joint_targets(qs[k] + (qs[k + 1] - qs[k]) * frac)
+            self.wait(1.0 / self.control_hz)
+
     def set_gripper(self, opening: float, duration: float = 0.5) -> None:
         """opening: 0 = fully closed, 1 = fully open."""
         opening = float(np.clip(opening, 0.0, 1.0))

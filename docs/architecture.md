@@ -48,7 +48,7 @@ agent hurt, structured text helped).
  "pose_before": [0.18, -0.06, 0.02], "pose_after": [0.18, -0.06, 0.02],
  "attempts": 1, "visual_diff": "apple is still on the table, 2 cm left of where the gripper closed"}
 ```
-Failure codes: `NOT_DETECTED, IK_UNREACHABLE, GRASP_MISSED, SLIPPED, PLACED_OUTSIDE, COLLISION, TIMEOUT, OBJECT_MOVED`.
+Failure codes: `NOT_DETECTED, IK_UNREACHABLE, GRASP_MISSED, SLIPPED, PLACED_OUTSIDE, COLLISION, TIMEOUT, OBJECT_MOVED, ERROR` (`ERROR` = a skill crashed or was called wrongly; never retried).
 
 ## Skill tiers (same `pick` / `place` signature)
 1. **Classical zero-shot:** open-vocab detector -> SAM2 mask -> depth -> top-down grasp -> IK. Includes a 5-DOF

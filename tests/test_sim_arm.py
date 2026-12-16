@@ -50,3 +50,14 @@ def test_ik_does_not_disturb_simulation(arm):
     before = arm.world.data.qpos.copy()
     ArmKinematics(arm.world.model).solve_top_down(np.array([0.2, 0.0, 0.08]))
     assert np.array_equal(before, arm.world.data.qpos)
+
+
+def test_follow_path_ends_on_target_and_respects_the_speed_limit(arm):
+    q0 = arm.get_joint_targets()
+    a = q0 + np.array([0.3, 0.0, 0.0, 0.0, 0.0, 0.0])
+    b = a + np.array([0.0, 0.4, -0.2, 0.0, 0.0, 0.0])
+    t0 = arm.world.data.time
+    arm.follow_path([a, b])
+    elapsed = arm.world.data.time - t0
+    assert np.allclose(arm.get_joint_targets(), arm.clip(b))
+    assert elapsed >= 1.875 * (0.3 + 0.4) / arm.max_joint_speed - 0.05

@@ -27,6 +27,9 @@ class ArmKinematics:
         self.qadr = [model.joint(n).qposadr[0] for n in POSITION_JOINTS]
         self.dadr = [model.joint(n).dofadr[0] for n in POSITION_JOINTS]
         self.lo, self.hi = model.jnt_range[[model.joint(n).id for n in POSITION_JOINTS]].T
+        self.roll_adr = model.joint("wrist_roll").qposadr[0]
+        self.roll_lo, self.roll_hi = model.jnt_range[model.joint("wrist_roll").id]
+        self.roll = 0.0  # wrist roll assumed by every IK call; set it before solving
 
     def tool_axis(self) -> np.ndarray:
         """Approach direction of the gripper (points from the wrist toward the fingertips)."""
@@ -34,8 +37,74 @@ class ArmKinematics:
 
     def tip_and_axis(self, q4: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         self.data.qpos[self.qadr] = q4
+        self.data.qpos[self.roll_adr] = self.roll
         mujoco.mj_kinematics(self.model, self.data)
         return self.data.site_xpos[self.site].copy(), self.tool_axis()
+
+    def _descend(self, q: np.ndarray, target: np.ndarray, prefer_upright: bool, iters: int) -> np.ndarray:
+        """Damped least-squares iterations from q: position first, then (optionally) point the gripper down."""
+        m, d = self.model, self.data
+        down = np.array([0, 0, -1.0])
+        eye = np.eye(len(self.qadr))
+        for _ in range(iters):
+            d.qpos[self.qadr] = q
+            d.qpos[self.roll_adr] = self.roll
+            mujoco.mj_kinematics(m, d)
+            mujoco.mj_comPos(m, d)
+            jp, jr = np.zeros((3, m.nv)), np.zeros((3, m.nv))
+            mujoco.mj_jacSite(m, d, jp, jr, self.site)
+            a = self.tool_axis()
+            Jp, Ja = jp[:, self.dadr], -_skew(a) @ jr[:, self.dadr]
+            Jp_pinv = Jp.T @ np.linalg.inv(Jp @ Jp.T + 1e-5 * np.eye(3))
+            dq = Jp_pinv @ (target - d.site_xpos[self.site])
+            if prefer_upright:
+                N = eye - Jp_pinv @ Jp
+                JaN = Ja @ N
+                dq2 = JaN.T @ np.linalg.solve(JaN @ JaN.T + 1e-2 * np.eye(3), (down - a) - Ja @ dq)
+                dq = dq + N @ dq2
+            q = np.clip(q + np.clip(dq, -0.25, 0.25), self.lo, self.hi)
+        return q
+
+    def track(self, target: np.ndarray, q_init: np.ndarray, iters: int = 60, tol: float = 0.001):
+        """Like solve_top_down but starts from q_init and stays near it: for following a path without
+        jumping between IK solutions. Returns (q4, tilt_degrees) or None if it can't get within tol."""
+        target = np.asarray(target, float)
+        q = self._descend(np.asarray(q_init, float).copy(), target, True, iters)
+        tip, a = self.tip_and_axis(q)
+        if np.linalg.norm(target - tip) >= tol:
+            # the 'stay upright' term can leave a ~1 mm residual near the edge of the workspace;
+            # finish with position-only steps (tilt is checked by the caller)
+            q = self._descend(q, target, False, 30)
+            tip, a = self.tip_and_axis(q)
+        if np.linalg.norm(target - tip) >= tol:
+            return None
+        return q, math.degrees(math.acos(float(np.clip(a @ np.array([0, 0, -1.0]), -1, 1))))
+
+    def jaw_axis(self, q4: np.ndarray, roll: float) -> np.ndarray:
+        """World direction along which the jaws close (the gripper frame's z axis)."""
+        self.data.qpos[self.qadr] = q4
+        self.data.qpos[self.roll_adr] = roll
+        mujoco.mj_kinematics(self.model, self.data)
+        return self.data.site_xmat[self.site].reshape(3, 3)[:, 2].copy()
+
+    def roll_for_azimuth(self, q4: np.ndarray, azimuths, near: float = 0.0, signed: bool = False) -> tuple[float, float]:
+        """Wrist roll that makes the jaws close along one of the horizontal directions `azimuths` (rad).
+
+        By default a direction and its opposite count as the same grasp; with signed=True the jaw axis must
+        point the given way (which side the fixed pad is on matters when planning where the tip stands).
+        Prefers small roll changes from `near`. Returns (roll, error_degrees).
+        """
+        best = (0.0, 1e9, 1e9)
+        period = 2 * math.pi if signed else math.pi
+        for r in np.linspace(self.roll_lo + 0.05, self.roll_hi - 0.05, 361):
+            ax = self.jaw_axis(q4, r)
+            a = math.atan2(ax[1], ax[0])
+            for az in azimuths:
+                err = abs((a - az + period / 2) % period - period / 2) + 2.0 * abs(ax[2])
+                score = err + 0.02 * abs(r - near)
+                if score < best[2]:
+                    best = (r, math.degrees(err), score)
+        return best[0], best[1]
 
     def solve_top_down(
         self,
@@ -55,28 +124,11 @@ class ArmKinematics:
         solution exists and allow_tilt is True, the best tilted one is returned (check the tilt!).
         """
         rng = rng or np.random.default_rng(0)
-        m, d = self.model, self.data
         down = np.array([0, 0, -1.0])
-        eye = np.eye(len(self.qadr))
         best: tuple[np.ndarray, float] | None = None
         for _ in range(restarts):
             q = np.array([math.atan2(target[1], target[0]), *rng.uniform(self.lo[1:], self.hi[1:]) * 0.7])
-            for _ in range(iters):
-                d.qpos[self.qadr] = q
-                mujoco.mj_kinematics(m, d)
-                mujoco.mj_comPos(m, d)
-                jp, jr = np.zeros((3, m.nv)), np.zeros((3, m.nv))
-                mujoco.mj_jacSite(m, d, jp, jr, self.site)
-                a = self.tool_axis()
-                Jp, Ja = jp[:, self.dadr], -_skew(a) @ jr[:, self.dadr]
-                Jp_pinv = Jp.T @ np.linalg.inv(Jp @ Jp.T + 1e-5 * np.eye(3))
-                dq = Jp_pinv @ (target - d.site_xpos[self.site])
-                if prefer_upright:
-                    N = eye - Jp_pinv @ Jp
-                    JaN = Ja @ N
-                    dq2 = JaN.T @ np.linalg.solve(JaN @ JaN.T + 1e-2 * np.eye(3), (down - a) - Ja @ dq)
-                    dq = dq + N @ dq2
-                q = np.clip(q + np.clip(dq, -0.25, 0.25), self.lo, self.hi)
+            q = self._descend(q, target, prefer_upright, iters)
             tip, a = self.tip_and_axis(q)
             if np.linalg.norm(target - tip) < tol:
                 tilt = math.degrees(math.acos(float(np.clip(a @ down, -1, 1))))

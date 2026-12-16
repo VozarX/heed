@@ -60,6 +60,10 @@ class SimWorld:
         sim = self.cfg["sim"]
         spec = mujoco.MjSpec.from_file(str(REPO_ROOT / sim["arm_model"]))
         spec.option.timestep = sim["timestep"]
+        # grasp-stable friction: the default soft pyramidal cone lets held objects creep under load
+        spec.option.cone = mujoco.mjtCone.mjCONE_ELLIPTIC
+        spec.option.impratio = 10
+        spec.option.noslip_iterations = 3
         spec.visual.global_.offwidth = 1280  # largest image we may render
         spec.visual.global_.offheight = 960
         wb = spec.worldbody
@@ -91,7 +95,35 @@ class SimWorld:
         spec.body(w["parent"]).add_camera(
             name="wrist", pos=w["pos"], quat=_euler_deg_to_quat(w["euler_deg"]), fovy=w["fovy"]
         )
+        self._add_jaw_pads(spec)
+        # a real gripper servo is current-limited; at its stall torque the sim crushes light objects
+        force = float(sim.get("gripper_force", 0.8))
+        spec.actuator("gripper").forcerange = [-force, force]
         return spec.compile()
+
+    # Box pads on the two jaw fingers. The meshes' convex hulls fill in the gap between the fingers, so the
+    # swinging moving jaw squeezed objects out past the fingertips instead of clamping them; pads give a flat
+    # pinch surface like the real rubber-padded fingers. Poses are in each body's frame, measured with the
+    # gripper closed (site-frame pad boxes, inner faces at z=0 and z=2.5 when closed: fixed x[-40,8] z[-25,0], moving x[-12,10] z[2.5,26.5], y +-7 mm; thick so a squeezed ball can't tunnel through).
+    # The moving pad is tilted so its face is parallel to the fixed pad at gripper = 0.45 (about a 50 mm gap). The jaw
+    # hinges at the back, so at smaller openings the faces converge toward the tips (squeezing objects back into the
+    # jaws, which is stable). If they diverged toward the tips, balls rolled out of the grip: tested, do not reduce this.
+    _JAW_PADS = {
+        "gripper": ([-0.0204, -0.00022, -0.08213], [0.70711, 0.0, 0.70711, 0.0], [0.024, 0.007, 0.0125]),
+        "moving_jaw_so101_v1": ([-0.00059, -0.07497, 0.01902], [0.37584, -0.37584, 0.59895, -0.59895], [0.011, 0.007, 0.012]),
+    }
+
+    def _add_jaw_pads(self, spec) -> None:
+        # the mesh hulls keep colliding with the arm but no longer with objects or the table (pads do that)
+        for g in spec.geoms:
+            if g.parent.name in self._JAW_PADS and g.type == mujoco.mjtGeom.mjGEOM_MESH and g.contype == 1:
+                g.contype, g.conaffinity = 2, 2
+        for body, (pos, quat, half) in self._JAW_PADS.items():
+            spec.body(body).add_geom(
+                name=f"{body}_pad", type=mujoco.mjtGeom.mjGEOM_BOX, size=half, pos=pos, quat=quat,
+                contype=1, conaffinity=1, friction=[1.5, 0.02, 0.1], condim=6, rgba=[0.1, 0.1, 0.1, 0.0], group=3,
+                solref=[0.004, 1.0], solimp=[0.95, 0.99, 0.001, 0.5, 2],
+            )
 
     def _add_bowl(self, wb, c):
         cx, cy = c["center"]

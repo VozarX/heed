@@ -1,0 +1,63 @@
+"""Simulation-only stand-ins for perception: read object poses and relations straight from MuJoCo.
+
+They let us build and score the classical skills before the camera pipeline exists (Phase 1.7 replaces
+them). Anything that takes a `locate` callable or a state provider can be switched to perception later.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+import mujoco
+import numpy as np
+
+from smartarm.core import Relation
+
+
+@dataclass(frozen=True)
+class ObjectEstimate:
+    name: str
+    position: np.ndarray   # centre, world frame, metres
+    yaw: float             # rotation about world z, rad (for a capsule: direction of its long axis)
+    kind: str              # sphere | box | capsule
+    half_height: float     # centre to top
+    resting_z: float       # centre height when lying on the table
+    half_width: float      # half the object's size across the jaws (sphere/capsule radius, box half-side)
+
+
+def yaw_of(quat, kind: str = "box") -> float:
+    """Heading about world z. Boxes and spheres: the rotation of the body's x axis. A capsule's long axis is
+    its local z axis, so for capsules the heading is that axis projected onto the table."""
+    if kind == "capsule":
+        R = np.zeros(9)
+        mujoco.mju_quat2Mat(R, np.asarray(quat, float))
+        axis = R.reshape(3, 3)[:, 2]
+        return math.atan2(axis[1], axis[0])
+    w, x, y, z = quat
+    return math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z))
+
+
+class GroundTruthLocator:
+    def __init__(self, world):
+        self.world = world
+
+    def __call__(self, name: str) -> ObjectEstimate | None:
+        pose = self.world.object_poses().get(name)
+        if pose is None:
+            return None
+        o = self.world.object_cfg[name]
+        size = o["size"]
+        half_height = size[2] if o["kind"] == "box" else size[0]
+        return ObjectEstimate(name, pose.position.copy(), yaw_of(pose.quaternion, o["kind"]), o["kind"], half_height, o["_rest_z"], size[0])
+
+
+class GroundTruthState:
+    """Executive state provider: is `inside(obj, container)` true right now?"""
+
+    def __init__(self, world):
+        self.world = world
+
+    def holds(self, relation: Relation) -> tuple[bool, float]:
+        if relation.rel != "inside":
+            raise ValueError(f"unsupported relation {relation.rel!r}")
+        return self.world.is_in_container(relation.obj, relation.to), 1.0

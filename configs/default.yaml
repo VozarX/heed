@@ -10,6 +10,7 @@ arm:
 sim:
   arm_model: assets/so101/so101_new_calib.xml
   timestep: 0.002
+  gripper_force: 0.8   # N·m cap on the gripper servo (stall torque is 3.35; that crushes light objects)
   control_hz: 30
   seed: 0
   settle_seconds: 0.6
@@ -49,8 +50,8 @@ sim:
     origin: [0.0388, 0.0]
     radius: [0.11, 0.25]
     azimuth_deg: [-38, 38]
-    min_separation: 0.008     # extra gap between object footprints
-    container_margin: 0.015
+    min_separation: 0.016     # gap between object footprints (the open jaws need ~25 mm: tighter spots become COLLISION failures)
+    container_margin: 0.018
 
   cameras:
     overhead:

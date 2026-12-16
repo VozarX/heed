@@ -1,0 +1,132 @@
+"""The Executive: plain Python that turns a goal into skill calls and checks that they worked.
+
+It holds no model. Loop: skip relations that already hold, run the skills for the next unmet one,
+let the state provider (ground truth now, perception later) confirm it, retry simple failures, and
+ask the planner for a new goal when it cannot fix something itself.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Callable, Mapping, Protocol
+
+from .goal import GoalGraph, Relation
+from .results import FailureCode, SkillResult, Status
+
+Skill = Callable[[dict], SkillResult]
+Replanner = Callable[[GoalGraph, list], "GoalGraph | None"]
+
+
+class StateProvider(Protocol):
+    def holds(self, relation: Relation) -> tuple[bool, float]:
+        """(is the relation true right now, confidence)."""
+
+
+def decompose(relation: Relation) -> list[tuple[str, dict]]:
+    if relation.rel == "inside":
+        return [("pick", {"object": relation.obj}), ("place", {"container": relation.to})]
+    raise ValueError(f"cannot decompose {relation.key()}")
+
+
+@dataclass
+class Report:
+    goal: GoalGraph
+    skipped: list = field(default_factory=list)   # already true at the start
+    results: list = field(default_factory=list)   # every SkillResult, in order
+    unmet: list = field(default_factory=list)
+    replans: int = 0
+    success: bool = False
+
+    def failures(self) -> list:
+        return [r for r in self.results if not r.succeeded]
+
+    def summary(self) -> str:
+        head = "done" if self.success else f"{len(self.unmet)} unmet: " + ", ".join(r.key() for r in self.unmet)
+        return f"{head}; {len(self.skipped)} already true, {len(self.failures())} failed steps, {self.replans} replans"
+
+
+class Executive:
+    def __init__(
+        self,
+        skills: Mapping[str, Skill],
+        state: StateProvider,
+        replanner: Replanner | None = None,
+        max_attempts: int = 3,
+        max_replans: int = 2,
+    ):
+        self.skills = dict(skills)
+        self.state = state
+        self.replanner = replanner
+        self.max_attempts = max_attempts
+        self.max_replans = max_replans
+
+    # ---- one skill call -----------------------------------------------------------------
+    def _call(self, name: str, args: dict) -> SkillResult:
+        skill = self.skills.get(name)
+        if skill is None:
+            return SkillResult.fail(name, args, FailureCode.ERROR, Status.ABORTED, visual_diff=f"no skill named {name}")
+        try:
+            return skill(args)
+        except Exception as e:  # a crashing skill must not take the Executive down
+            return SkillResult.fail(
+                name, args, FailureCode.ERROR, Status.ABORTED, visual_diff=f"{type(e).__name__}: {e}"
+            )
+
+    # ---- one relation -------------------------------------------------------------------
+    def _achieve(self, relation: Relation, report: Report) -> tuple[bool, list]:
+        failures: list = []
+        for attempt in range(1, self.max_attempts + 1):
+            failed = None
+            for name, args in decompose(relation):
+                result = self._call(name, args)
+                result.attempts = attempt
+                report.results.append(result)
+                if not result.succeeded:
+                    failed = result
+                    break
+            if failed is None:
+                holds, conf = self.state.holds(relation)
+                if holds:
+                    return True, failures
+                failed = SkillResult.fail(
+                    "verify", {"relation": relation.key()}, FailureCode.PLACED_OUTSIDE,
+                    post={relation.key(): (False, conf)}, attempts=attempt,
+                    visual_diff=f"skills finished but {relation.key()} is not true",
+                )
+                report.results.append(failed)
+            failures.append(failed)
+            if "recover" in self.skills:  # e.g. open the gripper and go home so the camera sees the table
+                report.results.append(self._call("recover", {}))
+            if not failed.retryable:
+                break
+        return False, failures
+
+    # ---- the whole goal -----------------------------------------------------------------
+    def run(self, goal: GoalGraph) -> Report:
+        report = Report(goal=goal)
+        report.skipped = [r for r in goal.relations if self.state.holds(r)[0]]
+        gave_up: set = set()      # failed since the last success; retried after anything else succeeds
+        last_failures: list = []
+        runs = 0
+        while runs < 4 * len(goal.relations) + 4:
+            # re-check everything each time: placing one object can knock another out
+            pending = [r for r in goal.relations if r not in gave_up and not self.state.holds(r)[0]]
+            if not pending:
+                stuck = [r for r in goal.relations if not self.state.holds(r)[0]]
+                if stuck and self.replanner and report.replans < self.max_replans:
+                    report.replans += 1
+                    new_goal = self.replanner(goal, last_failures)
+                    if new_goal is not None:
+                        goal, gave_up = new_goal, set()
+                        report.goal = goal
+                        continue
+                break
+            runs += 1
+            ok, failures = self._achieve(pending[0], report)
+            if ok:
+                gave_up.clear()       # the scene changed (a blocked object may be free now): try everything again
+            else:
+                last_failures = failures
+                gave_up.add(pending[0])
+        report.unmet = [r for r in goal.relations if not self.state.holds(r)[0]]
+        report.success = not report.unmet
+        return report

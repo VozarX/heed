@@ -1,0 +1,261 @@
+"""Tests for SkillResult, GoalGraph and the Executive. No simulation needed: a fake table stands in."""
+import json
+
+import pytest
+
+from smartarm.core import (
+    Executive, FailureCode, GoalError, GoalGraph, Relation, SkillResult, Status,
+)
+
+OBJECTS = {"apple", "banana", "blue_block"}
+CONTAINERS = {"bowl", "bin"}
+
+
+def goal(*pairs):
+    return GoalGraph(tuple(Relation("inside", o, c) for o, c in pairs))
+
+
+# ---- SkillResult ----------------------------------------------------------------------
+def test_result_invariants():
+    with pytest.raises(ValueError):
+        SkillResult("pick", {}, Status.SUCCESS, FailureCode.GRASP_MISSED)
+    with pytest.raises(ValueError):
+        SkillResult("pick", {}, Status.FAILED)  # a failure needs a code
+    with pytest.raises(ValueError):
+        SkillResult.ok("pick", {}, post={"in_gripper(apple)": (True, 1.5)})  # confidence out of range
+
+
+def test_result_json_roundtrip_and_text():
+    r = SkillResult.fail(
+        "pick", {"object": "apple"}, FailureCode.GRASP_MISSED,
+        pre={"visible(apple)": (True, 0.97)}, post={"in_gripper(apple)": (False, 0.93)},
+        pose_before=[0.18, -0.06, 0.02], visual_diff="apple is still on the table",
+    )
+    d = json.loads(json.dumps(r.to_dict()))
+    assert d["failure_code"] == "GRASP_MISSED" and d["post"]["in_gripper(apple)"] == [False, 0.93]
+    assert SkillResult.from_dict(d).to_dict() == r.to_dict()
+    assert r.to_text() == "pick(apple): failed GRASP_MISSED. in_gripper(apple)=false (0.93). apple is still on the table"
+    assert r.retryable and not SkillResult.fail("pick", {}, FailureCode.IK_UNREACHABLE).retryable
+
+
+# ---- GoalGraph -------------------------------------------------------------------------
+def test_goal_parses_plain_and_fenced_json():
+    text = 'Sure!\n```json\n{"goal": [{"rel": "inside", "obj": "apple", "to": "bowl"}]}\n```'
+    g = GoalGraph.from_json(text, OBJECTS, CONTAINERS)
+    assert g.relations == (Relation("inside", "apple", "bowl"),)
+    assert GoalGraph.from_dict(g.to_dict(), OBJECTS, CONTAINERS) == g
+
+
+def test_goal_reports_every_problem_at_once():
+    bad = {"goal": [
+        {"rel": "inside", "obj": "pear", "to": "bowl"},
+        {"rel": "on", "obj": "apple", "to": "bowl"},
+        {"rel": "inside", "obj": "banana", "to": "shelf"},
+        {"rel": "inside", "obj": "apple", "to": "bowl"},
+        {"rel": "inside", "obj": "apple", "to": "bin"},
+        {"obj": "apple"},
+    ]}
+    with pytest.raises(GoalError) as e:
+        GoalGraph.from_dict(bad, OBJECTS, CONTAINERS)
+    text = "\n".join(e.value.problems)
+    for needle in ("pear", "'on'", "shelf", "both", "exactly the keys"):
+        assert needle in text
+
+
+@pytest.mark.parametrize("text", ["no json here", "{not json}", '{"goal": []}', '{"tasks": 1}'])
+def test_goal_rejects_garbage(text):
+    with pytest.raises(GoalError):
+        GoalGraph.from_json(text, OBJECTS, CONTAINERS)
+
+
+def test_goal_ignores_exact_repeats():
+    d = {"goal": [{"rel": "inside", "obj": "apple", "to": "bowl"}] * 2}
+    assert len(GoalGraph.from_dict(d, OBJECTS, CONTAINERS).relations) == 1
+
+
+# ---- Executive, on a fake table ----------------------------------------------------------
+class FakeTable:
+    """Objects live in places ('table', a container, or 'gripper'). Failures are scripted per skill."""
+
+    def __init__(self, places, script=None):
+        self.loc = dict(places)
+        self.held = None
+        self.script = {k: list(v) for k, v in (script or {}).items()}
+        self.calls = []
+        self.knock_out = {}  # placing X knocks Y back onto the table once
+
+    def holds(self, rel):
+        return self.loc[rel.obj] == rel.to, 0.9
+
+    def _scripted(self, name, args):
+        # a script entry applies to every call of a skill ("pick") or to one object only ("pick:apple")
+        q = self.script.get(f"{name}:{args.get('object', args.get('container'))}") or self.script.get(name)
+        if q:
+            item = q.pop(0)
+            if isinstance(item, Exception):
+                raise item
+            if item is not None:
+                return SkillResult.fail(name, args, item)
+        return None
+
+    def pick(self, args):
+        self.calls.append(("pick", args["object"]))
+        if (r := self._scripted("pick", args)):
+            return r
+        self.held = args["object"]
+        self.loc[self.held] = "gripper"
+        return SkillResult.ok("pick", args)
+
+    def place(self, args):
+        self.calls.append(("place", args["container"]))
+        if (r := self._scripted("place", args)):
+            return r
+        dest = args["container"]
+        if self.script.get("miss"):  # drops on the table instead of in the container
+            self.script["miss"].pop()
+            dest = "table"
+        self.loc[self.held] = dest
+        victim = self.knock_out.pop(self.held, None)
+        if victim:
+            self.loc[victim] = "table"
+        self.held = None
+        return SkillResult.ok("place", args)
+
+    def recover(self, args):
+        self.calls.append(("recover", None))
+        return SkillResult.ok("recover", args)
+
+    def skills(self, with_recover=False):
+        s = {"pick": self.pick, "place": self.place}
+        if with_recover:
+            s["recover"] = self.recover
+        return s
+
+
+def table(**places):
+    return FakeTable({"apple": "table", "banana": "table", "blue_block": "table", **places})
+
+
+def test_tidies_everything_in_order():
+    t = table()
+    rep = Executive(t.skills(), t).run(goal(("apple", "bowl"), ("banana", "bowl"), ("blue_block", "bin")))
+    assert rep.success and not rep.unmet and not rep.failures()
+    assert t.calls == [("pick", "apple"), ("place", "bowl"), ("pick", "banana"), ("place", "bowl"),
+                       ("pick", "blue_block"), ("place", "bin")]
+
+
+def test_skips_what_is_already_true():
+    t = table(banana="bowl")
+    rep = Executive(t.skills(), t).run(goal(("apple", "bowl"), ("banana", "bowl")))
+    assert rep.success and [r.obj for r in rep.skipped] == ["banana"]
+    assert ("pick", "banana") not in t.calls
+
+
+def test_all_already_true_calls_no_skill():
+    t = table(apple="bowl")
+    rep = Executive(t.skills(), t).run(goal(("apple", "bowl")))
+    assert rep.success and t.calls == []
+
+
+def test_retries_a_missed_grasp():
+    t = table()
+    t.script = {"pick": [FailureCode.GRASP_MISSED]}
+    rep = Executive(t.skills(), t).run(goal(("apple", "bowl")))
+    assert rep.success and len(rep.failures()) == 1
+    assert [c for c in t.calls if c[0] == "pick"] == [("pick", "apple")] * 2
+    assert rep.results[-1].attempts == 2
+
+
+def test_place_that_lands_outside_is_caught_by_verification_and_retried():
+    t = table()
+    t.script = {"miss": [1]}
+    rep = Executive(t.skills(), t).run(goal(("apple", "bowl")))
+    assert rep.success
+    assert [r.failure_code for r in rep.failures()] == [FailureCode.PLACED_OUTSIDE]
+    assert rep.failures()[0].skill == "verify"
+
+
+def test_unreachable_is_not_retried_in_place():
+    """A non-retryable failure is not repeated back to back; the rest of the goal still gets done, and the
+    object gets exactly one more try afterwards (the scene has changed), then the Executive stops."""
+    t = table()
+    t.script = {"pick:apple": [FailureCode.IK_UNREACHABLE] * 20}
+    rep = Executive(t.skills(), t).run(goal(("apple", "bowl"), ("banana", "bowl")))
+    assert not rep.success and [r.obj for r in rep.unmet] == ["apple"]
+    assert t.calls.count(("pick", "apple")) == 2
+    assert t.calls.index(("pick", "banana")) < len(t.calls) - 1 - t.calls[::-1].index(("pick", "apple"))
+    assert t.loc["banana"] == "bowl"
+
+
+def test_blocked_object_is_retried_after_another_succeeds():
+    t = table()
+    t.script = {"pick:apple": [FailureCode.COLLISION]}   # first pick fails: a neighbour is in the way
+    rep = Executive(t.skills(), t).run(goal(("apple", "bowl"), ("banana", "bowl")))
+    assert rep.success
+    assert t.calls.index(("pick", "banana")) < len(t.calls) - 1 - t.calls[::-1].index(("pick", "apple"))
+
+
+def test_gives_up_after_max_attempts():
+    t = table()
+    t.script = {"pick": [FailureCode.GRASP_MISSED] * 10}
+    rep = Executive(t.skills(), t, max_attempts=3).run(goal(("apple", "bowl")))
+    assert not rep.success and t.calls.count(("pick", "apple")) == 3
+
+
+def test_replanner_can_drop_a_hopeless_relation():
+    t = table()
+    t.script = {"pick:apple": [FailureCode.IK_UNREACHABLE] * 20}
+    seen = []
+
+    def replanner(g, failures):
+        seen.extend(failures)
+        return g.without(Relation("inside", "apple", "bowl"))
+
+    rep = Executive(t.skills(), t, replanner=replanner).run(goal(("apple", "bowl"), ("banana", "bowl")))
+    assert rep.success and rep.replans == 1
+    assert seen[0].failure_code is FailureCode.IK_UNREACHABLE
+    assert "IK_UNREACHABLE" in seen[0].to_text()  # what the LLM would be shown
+
+
+def test_replans_are_capped():
+    t = table()
+    t.script = {"pick": [FailureCode.IK_UNREACHABLE] * 20}
+    rep = Executive(t.skills(), t, replanner=lambda g, f: g, max_replans=2).run(goal(("apple", "bowl")))
+    assert not rep.success and rep.replans == 2
+
+
+def test_notices_when_placing_knocks_out_an_earlier_object():
+    t = table()
+    t.knock_out = {"banana": "apple"}  # placing the banana knocks the apple out of the bowl
+    rep = Executive(t.skills(), t).run(goal(("apple", "bowl"), ("banana", "bowl")))
+    assert rep.success
+    assert t.calls.count(("pick", "apple")) == 2  # fixed on the second look
+
+
+def test_a_crashing_skill_becomes_an_aborted_result():
+    t = table()
+    t.script = {"pick": [RuntimeError("servo bus lost")]}
+    rep = Executive(t.skills(), t, max_attempts=1).run(goal(("apple", "bowl")))
+    r = rep.failures()[0]
+    assert r.status is Status.ABORTED and r.failure_code is FailureCode.ERROR and "servo bus lost" in r.visual_diff
+    assert not rep.success
+
+
+def test_missing_skill_is_reported_not_raised():
+    t = table()
+    rep = Executive({"pick": t.pick}, t, max_attempts=1).run(goal(("apple", "bowl")))
+    assert not rep.success and rep.failures()[0].skill == "place"
+
+
+def test_recover_runs_after_each_failure():
+    t = table()
+    t.script = {"pick": [FailureCode.GRASP_MISSED]}
+    Executive(t.skills(with_recover=True), t).run(goal(("apple", "bowl")))
+    assert ("recover", None) in t.calls
+
+
+def test_report_summary_reads_well():
+    t = table(banana="bowl")
+    t.script = {"pick": [FailureCode.IK_UNREACHABLE]}
+    rep = Executive(t.skills(), t).run(goal(("apple", "bowl"), ("banana", "bowl")))
+    assert rep.summary() == "1 unmet: inside(apple, bowl); 1 already true, 1 failed steps, 0 replans"
