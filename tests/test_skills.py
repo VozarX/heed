@@ -84,3 +84,36 @@ def test_pads_are_what_touches_objects(rig):
             "gripper", "moving_jaw_so101_v1",
         ):
             assert m.geom_contype[g] in (0, 2), "a jaw mesh can collide with objects"
+
+
+def test_nudge_frees_a_blocked_block(rig):
+    """Seed 105: the purple block is too close to a neighbour to grasp; one nudge makes it pickable."""
+    arm, sk = fresh(rig, 105)
+    first = sk.pick({"object": "purple_block"})
+    assert first.failure_code is FailureCode.COLLISION, first.to_text()
+    sk.recover({})
+    n = sk.nudge({"object": "purple_block"})
+    assert n.succeeded, n.to_text()
+    moved = np.linalg.norm(np.array(n.pose_after[:2]) - np.array(n.pose_before[:2]))
+    assert 0.015 < moved < 0.12
+    sk.recover({})
+    assert sk.pick({"object": "purple_block"}).succeeded
+
+
+def test_nudge_reports_when_no_push_helps(rig):
+    """Seed 120: no 3.5-5 cm push makes the blue block graspable; nudge says so and does not move the arm."""
+    arm, sk = fresh(rig, 120)
+    q0 = arm.get_joint_targets().copy()
+    n = sk.nudge({"object": "blue_block"})
+    assert not n.succeeded and n.failure_code is FailureCode.COLLISION
+    assert np.allclose(arm.get_joint_targets(), q0)
+
+
+def test_capsule_yaw_follows_long_axis():
+    """Regression: the banana's long axis is the body's x axis, so its heading must follow the body yaw."""
+    import math
+    from smartarm.skills.ground_truth import yaw_of
+    for deg in (-150, -40, 0, 70, 130):
+        h = math.radians(deg) / 2
+        q = [math.cos(h), 0.0, 0.0, math.sin(h)]          # pure rotation about world z
+        assert abs((yaw_of(q, "capsule") - math.radians(deg) + math.pi) % (2 * math.pi) - math.pi) < 1e-6

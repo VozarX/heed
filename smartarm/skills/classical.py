@@ -71,26 +71,31 @@ class ClassicalSkills:
         lo, hi = self.arm.gripper_closed, self.arm.gripper_open
         return float(np.clip((q - lo) / (hi - lo), 0.0, 1.0))
 
-    def _pad_collision(self, q4, roll, est: ObjectEstimate, z_grasp_pose: bool = True) -> str:
-        """Name of whatever the gripper pads would hit at the grasp pose while the jaws close, or ''.
-
-        Checks the pose with the gripper at its opening and at a few angles on the way to the object's width,
-        against everything except the object being picked (neighbouring objects, bowl, bin, table)."""
+    def _pads_hit(self, q4, roll, grip_q: float, exclude: str) -> str:
+        """What the gripper pads would touch at this arm pose (scene as it is now), ignoring the object
+        `exclude`, the table and the floor; '' if nothing. Runs on a scratch copy of the simulation state."""
         m, d = self.world.model, self._scratch
         d.qpos[:] = self.world.data.qpos
         d.qvel[:] = 0
+        d.qpos[self.world.arm_qpos] = [*q4, roll, grip_q]
+        mujoco.mj_forward(m, d)
+        skip = m.body(f"obj_{exclude}").id
+        for i in range(d.ncon):
+            c = d.contact[i]
+            for a, b in ((c.geom1, c.geom2), (c.geom2, c.geom1)):
+                if (m.geom(a).name.endswith("_pad") and m.geom_bodyid[b] != skip and c.dist < 0.001
+                        and m.geom(b).name not in ("table", "floor")):   # descent height keeps the pads off the table
+                    return m.body(m.geom_bodyid[b]).name if m.geom_bodyid[b] else (m.geom(b).name or "table")
+        return ""
+
+    def _pad_collision(self, q4, roll, est: ObjectEstimate) -> str:
+        """Would the open jaws, or the jaws closing onto the object, hit anything else at this grasp pose?"""
         q_open = self.arm.gripper_closed + self._opening_for(est) * (self.arm.gripper_open - self.arm.gripper_closed)
         q_obj = 0.3 + (2000 * est.half_width - 38.0) / 70.0
-        target_body = m.body(f"obj_{est.name}").id
         for g in np.linspace(q_open, max(q_obj, self.arm.gripper_closed), 6):
-            d.qpos[self.world.arm_qpos] = [*q4, roll, g]
-            mujoco.mj_forward(m, d)
-            for i in range(d.ncon):
-                c = d.contact[i]
-                for a, b in ((c.geom1, c.geom2), (c.geom2, c.geom1)):
-                    if (m.geom(a).name.endswith("_pad") and m.geom_bodyid[b] != target_body and c.dist < 0.001
-                            and m.geom(b).name not in ("table", "floor")):   # descent height already keeps the pads off the table
-                        return m.body(m.geom_bodyid[b]).name if m.geom_bodyid[b] else m.geom(b).name or "table"
+            hit = self._pads_hit(q4, roll, g, est.name)
+            if hit:
+                return hit
         return ""
 
     def _candidate_directions(self, est: ObjectEstimate) -> list[float]:
@@ -105,31 +110,37 @@ class ClassicalSkills:
             base = [est.yaw, est.yaw + math.pi / 2]                                # either pair of faces
         return [b + k * math.pi for b in base for k in (0, 1)]
 
-    def _plan_grasp(self, est: ObjectEstimate, z: float):
+    def _plan_grasp(self, est: ObjectEstimate, z: float, check_collisions: bool = True):
         """Hover pose over the object with the jaws aligned for a pinch.
 
         The fixed pad has to stand half the object's width plus a margin away from its centre along the jaw
         axis, so the tip position follows from the chosen jaw direction; the wrist roll that produces that
         direction depends (slightly) on the arm pose, so roll and IK are iterated. Candidate directions are
         tried and the one with the smallest wrist roll and tilt wins.
-        Returns (q4, roll, direction_error_deg, tip_xy, tilt_deg) or None if no direction is reachable."""
+        A direction only counts if the straight descent to grasp height (z - hover) is reachable too.
+        Returns (q4_hover, roll, direction_error_deg, tip_xy, tilt_deg, descent_waypoints) or None."""
         obj_xy = np.asarray(est.position[:2], float)
         d = est.half_width + self.grasp_margin
-        best, blocked = None, []
+        best, blocked, warm = None, [], None
         self.plan_failure = ""
         for az in self._candidate_directions(est):
             tip_xy = obj_xy - d * np.array([math.cos(az), math.sin(az)])
+            target = np.array([*tip_xy, z])
             roll, sol = 0.0, None
             for _ in range(3):
                 self.kin.roll = roll
-                sol = self.kin.solve_top_down(np.array([*tip_xy, z]))
+                # warm start from the last solution (roll and tip move only a little); cold solve if that fails
+                sol = (self.kin.track(target, sol[0] if sol is not None else (warm if warm is not None else None))
+                       if (sol is not None or warm is not None) else None) or self.kin.solve_top_down(target)
                 if sol is None:
                     break
                 roll, err = self.kin.roll_for_azimuth(sol[0], [az], signed=True)
             if sol is None:
                 continue
             self.kin.roll = roll
-            sol = self.kin.solve_top_down(np.array([*tip_xy, z]))
+            sol = self.kin.track(target, sol[0]) or self.kin.solve_top_down(target)
+            if sol is not None:
+                warm = sol[0]
             if sol is None or sol[1] > self.max_tilt:
                 continue
             ax = self.kin.jaw_axis(sol[0], roll)
@@ -137,19 +148,22 @@ class ClassicalSkills:
             cost = abs(roll) + 0.05 * sol[1] + 5 * err
             if err >= math.radians(8):
                 continue
-            low = self.kin.solve_top_down(np.array([*tip_xy, z - self.hover]))   # same pose at grasp height
-            if low is not None:
-                hit = self._pad_collision(low[0], roll, est)
+            if best is not None and cost >= best[0]:
+                continue
+            down = self._line(sol[0], [*tip_xy, z], [*tip_xy, z - self.hover])
+            if down is None:
+                continue
+            if check_collisions:
+                hit = self._pad_collision(down[-1], roll, est)
                 if hit:
                     blocked.append(hit)
                     continue
-            if best is None or cost < best[0]:
-                best = (cost, sol[0], roll, math.degrees(err), tip_xy, sol[1])
+            best = (cost, sol[0], roll, math.degrees(err), tip_xy, sol[1], down)
         if best is None:
             self.plan_failure = "blocked by " + ", ".join(sorted(set(blocked))) if blocked else "unreachable"
             return None
-        self.kin.roll = best[2]   # every later IK call (the descent path) must use the roll we chose
-        return best[1], best[2], best[3], best[4], best[5]
+        self.kin.roll = best[2]   # every later IK call must use the roll we chose
+        return best[1], best[2], best[3], best[4], best[5], best[6]
 
     def _line(self, q_start, p_from, p_to):
         """IK waypoints along a straight tip path; None if any waypoint is unreachable or too tilted."""
@@ -190,11 +204,7 @@ class ClassicalSkills:
             return SkillResult.fail("pick", args, FailureCode.COLLISION if blocked else FailureCode.IK_UNREACHABLE, pre=pre,
                                     pose_before=list(est.position),
                                     visual_diff=f"{name}: {self.plan_failure or 'cannot be reached from above'}")
-        q_hover, roll, roll_err, xy, _ = plan
-        down = self._line(q_hover, [*xy, z_hover], [*xy, z_grasp])
-        if down is None:
-            return SkillResult.fail("pick", args, FailureCode.IK_UNREACHABLE, pre=pre,
-                                    pose_before=list(est.position), visual_diff=f"no upright-enough path down to {name}")
+        q_hover, roll, roll_err, xy, _, down = plan
 
         opening = self._opening_for(est)
         self.open_cmd = self.arm.gripper_closed + opening * (self.arm.gripper_open - self.arm.gripper_closed)
@@ -239,16 +249,19 @@ class ClassicalSkills:
             return SkillResult.fail("place", args, FailureCode.SLIPPED, pre=pre, visual_diff=f"{name} left the gripper on the way")
 
         c = self.world.containers[container]
+        # release over the centre: tried aiming at the emptiest spot instead (Dec 16) and round fruit
+        # rolled over the rim more often (72/80 vs 75/80 full tidies), so the centre stays
+        spot = np.asarray(c["center"], float)
         z_release = c["rim_z"] + self.held.half_height + 0.025
         z_hover = z_release + 0.04
         self.last_tilt = 0.0
         self.kin.roll = float(arm.get_joint_targets()[4])
-        sol = self.kin.solve_top_down(np.array([*c["center"], z_hover]))
+        sol = self.kin.solve_top_down(np.array([*spot, z_hover]))
         if sol is None or sol[1] > self.max_tilt:
             return SkillResult.fail("place", args, FailureCode.IK_UNREACHABLE, pre=pre, visual_diff=f"cannot hover over the {container}")
         q_hover = sol[0]
         roll = self.kin.roll
-        down = self._line(q_hover, [*c["center"], z_hover], [*c["center"], z_release])
+        down = self._line(q_hover, [*spot, z_hover], [*spot, z_release])
         if down is None:
             return SkillResult.fail("place", args, FailureCode.IK_UNREACHABLE, pre=pre, visual_diff=f"no path down into the {container}")
 
@@ -269,6 +282,120 @@ class ClassicalSkills:
         return SkillResult.fail("place", args, FailureCode.PLACED_OUTSIDE, pre=pre, post=post,
                                 duration=self.world.data.time - t0, visual_diff=f"{name} landed outside the {container}")
 
+    # ---- nudge: push a blocked object into open space ------------------------------------
+    def _clearance(self, xy, name: str) -> tuple[float, str]:
+        """Free space (m) around an object of `name` placed at xy: the smallest gap to another object's
+        footprint or to a container wall, and what that nearest thing is. Uses the other objects' current
+        positions (ground truth now, perception later)."""
+        own = self.world.object_cfg[name]["_extent"]
+        best = (np.inf, "")
+        for other, o in self.world.object_cfg.items():
+            if other == name:
+                continue
+            e = self.locate(other)
+            if e is None or any(self.world.is_in_container(other, c) for c in self.world.containers):
+                continue   # objects already in a container count as part of that container
+            gap = float(np.linalg.norm(np.asarray(xy) - e.position[:2])) - own - o["_extent"]
+            best = min(best, (gap, other))
+        for cname, c in self.world.containers.items():
+            wall = 0.004
+            if c["shape"] == "circle":
+                gap = float(np.linalg.norm(np.asarray(xy) - c["center"])) - c["inner_radius"] - wall - own
+            else:
+                dx = max(abs(xy[0] - c["center"][0]) - c["inner_half"][0] - wall, 0.0)
+                dy = max(abs(xy[1] - c["center"][1]) - c["inner_half"][1] - wall, 0.0)
+                gap = math.hypot(dx, dy) - own
+            best = min(best, (gap, cname))
+        return best
+
+    def nudge(self, args: dict) -> SkillResult:
+        """Push `object` about `push` metres into the most open direction with the closed gripper, so a
+        pick that was blocked by a neighbour or a container wall can be tried again.
+
+        The closed jaws make a paddle about 50 mm wide and 14 mm thick; it goes down on the crowded side of the
+        object (only 14 mm of room needed there) and sweeps toward open space at fingertip height. Directions
+        are kept only if the pick planner could grasp the object where it would land (other objects where they
+        are now); among those, the shortest push wins, then the most free space around the landing spot.
+        """
+        name = args["object"]
+        arm, t0 = self.arm, self.world.data.time
+        est = self.locate(name)
+        if est is None:
+            return SkillResult.fail("nudge", args, FailureCode.NOT_DETECTED)
+        p = est.position[:2].copy()
+        gap0, near0 = self._clearance(p, name)
+        z = self.jaw_clearance + 0.004
+        back = est.half_width + 0.007 + 0.008     # paddle half-thickness + air gap behind the object
+        candidates = []
+        for push in (0.035, 0.05):
+            for k in range(16):
+                a = 2 * math.pi * k / 16
+                d = np.array([math.cos(a), math.sin(a)])
+                gap = self._clearance(p + push * d, name)[0]
+                if gap < 0.004:
+                    continue                       # would shove it into something
+                moved = ObjectEstimate(name, np.array([*(p + push * d), est.position[2]]), est.yaw, est.kind,
+                                       est.half_height, est.resting_z, est.half_width)
+                if self._plan_grasp(moved, max(est.position[2], z) + self.hover) is None:
+                    continue                       # still blocked (or out of reach) over there
+                candidates.append((push, -gap, a, d))
+        candidates.sort(key=lambda c: (c[0], c[1]))
+        tried = []
+        for push, _neg_gap, a, d in candidates:
+            start, end = p - back * d, p + push * d - (back - 0.008) * d
+            roll, sol = 0.0, None
+            for _ in range(2):                    # paddle face across the push direction
+                self.kin.roll = roll
+                sol = self.kin.solve_top_down(np.array([*start, z + self.hover]))
+                if sol is None:
+                    break
+                roll, _err = self.kin.roll_for_azimuth(sol[0], [a + math.pi / 2])
+            if sol is None:
+                tried.append("no pose behind it")
+                continue
+            self.kin.roll = roll
+            sol = self.kin.solve_top_down(np.array([*start, z + self.hover]))
+            if sol is None or sol[1] > self.max_tilt:
+                continue
+            down = self._line(sol[0], [*start, z + self.hover], [*start, z])
+            sweep = None if down is None else self._line(down[-1], [*start, z], [*end, z])
+            if sweep is None:
+                tried.append("no straight sweep")
+                continue
+            hit = self._pads_hit(down[-1], roll, self.arm.gripper_closed, name)
+            if hit:
+                tried.append(f"{hit} behind it")
+                continue
+            break
+        else:
+            why = "; ".join(sorted(set(tried))) or "no push of 3.5-5 cm would make it graspable"
+            return SkillResult.fail("nudge", args, FailureCode.COLLISION, pose_before=list(est.position),
+                                    visual_diff=f"cannot nudge {name}: {why}", duration=self.world.data.time - t0)
+
+        arm.set_gripper(0.0, 0.3)
+        arm.move_to_joints(self._full(sol[0], roll, False))
+        arm.follow_path([self._full(q, roll, False) for q in down], duration=1.0)
+        arm.follow_path([self._full(q, roll, False) for q in sweep], duration=1.6)
+        arm.wait(0.3)
+        up = self._line(sweep[-1], [*end, z], [*end, z + self.hover])
+        if up is not None:
+            arm.follow_path([self._full(q, roll, False) for q in up], duration=0.8)
+        arm.wait(0.3)
+
+        after = self.locate(name)
+        moved_by = 0.0 if after is None else float(np.linalg.norm(after.position[:2] - p))
+        gap1, near1 = self._clearance(after.position[:2], name) if after is not None else (gap0, near0)
+        upright = after is not None and abs(after.position[2] - est.resting_z) < 0.006
+        common = dict(pose_before=list(est.position), pose_after=None if after is None else list(after.position),
+                      duration=self.world.data.time - t0)
+        if after is not None and moved_by > 0.012 and upright:
+            return SkillResult.ok("nudge", args, visual_diff=(
+                f"pushed {name} {moved_by*100:.1f} cm; room {gap0*1000:.0f} -> {gap1*1000:.0f} mm "
+                f"(nearest: {near1})"), **common)
+        return SkillResult.fail("nudge", args, FailureCode.SLIPPED, visual_diff=(
+            f"{name} moved {moved_by*100:.1f} cm, room {gap0*1000:.0f} -> {gap1*1000:.0f} mm"
+            + ("" if upright else ", knocked over")), **common)
+
     def recover(self, args: dict) -> SkillResult:
         """Open the gripper and fold back to the home pose so nothing blocks the camera."""
         t0 = self.world.data.time
@@ -278,4 +405,4 @@ class ClassicalSkills:
         return SkillResult.ok("recover", args, duration=self.world.data.time - t0)
 
     def as_dict(self) -> dict:
-        return {"pick": self.pick, "place": self.place, "recover": self.recover}
+        return {"pick": self.pick, "place": self.place, "recover": self.recover, "nudge": self.nudge}

@@ -1,19 +1,27 @@
 # Phase 1 notes: scripted pick and place in simulation
 
-Status as of 2026-12-16. Ground-truth object poses stand in for perception (1.7-1.8 replace them).
+Status as of 2026-12-16 (evening). Ground-truth object poses stand in for perception (1.7-1.8 replace them).
 
 ## Results (seeded, headless)
 
 | Test | Result |
 |---|---|
-| `scripts/grasp_trials.py --place`, 54 picks (6 objects x 9 layouts, seeds 100-108) | picks held 50/54 = 93% (95% CI 82-97%); of the 51 grasps actually attempted, 50 held; 3 planner refusals (2 COLLISION, 1 IK_UNREACHABLE); place into the right container 50/50 once held |
-| `scripts.run_tidy --episodes 20` (all six objects, seeds 200-219) | full tidy 15/20 = 75% (CI 53-89%), 5.8 of 6 objects placed on average |
-| Unit tests | 50 pass (13 Phase 0, 24 core, 8 skills, 5 kinematics/arm) |
+| 1.2 grasp physics: `scripts/grasp_trials.py --place`, 234 picks (6 objects x 39 layouts, seeds 100-138) | **held 213 of 214 attempted grasps = 99.5% (95% CI 97.4-99.9%): target met.** Placed in the right container 213/213. Refused before trying: 20 blocked by a neighbour or wall, 0 out of reach |
+| Nudge on those 20 blocked picks | 14/20 freed and then picked. Failures: 2 neighbour where the paddle must go, 2 no push helps, 2 slid too far and blocked again |
+| 1.5 full tidy: `python -m scripts.run_tidy`, final code incl. the banana yaw fix, fresh seeds 400-449 and 450-494 (95 episodes) | **87/95 = 92% (95% CI 84-96%)**, ~98% of objects placed. Before the fix: 102/115 = 89% (CI 82-93%). Point estimate is above the 90% target, the lower bound is not. 6 of the 8 failed episodes in the last 50 involve the orange |
+| Unit tests | 56 pass; mutation checks on the Executive's retry and recovery logic |
 
-Not met yet: the plan asks for >= 95% holds (1.2) and >= 90% full tidies (1.5). The remaining failures are
-all reach or clutter: far-corner objects the arm cannot approach upright (`IK_UNREACHABLE`), and objects
-whose neighbours or the bowl wall block the open jaws (`COLLISION`, correctly refused rather than
-attempted). These are 1.3/1.5 work (approach choice, picking order, spawn region), not physics.
+The five tidy failures are all cascades: a first try goes wrong (a banana grasp slips, or an orange bounces out
+of the bowl on a full bowl), and the object ends up out of reach or against the bin wall where no skill can fix
+it. Recovering objects that land out of reach is Phase 4 work (4.4); counted as known limits here.
+
+## The workspace (configs/default.yaml, docs/grasp_reach_map.txt)
+
+`scripts/grasp_reach_map.py` runs the full grasp planner (every object kind, several orientations, collisions
+off) over a polar grid. The arm can grasp everything from 0.12 to 0.27 m from the shoulder at +-42 deg; inside
+0.12 m it cannot fold back far enough to stay upright. The spawn fan is now 0.12-0.26 m at +-40 deg (was
+0.11-0.25 at +-38). The earlier far-corner failures were a planner bug, not reach: it picked a jaw direction
+first and checked the descent afterwards; it now only accepts directions whose descent works.
 
 ## What the simulator needed (and why; do not undo)
 
@@ -47,14 +55,38 @@ attempted). These are 1.3/1.5 work (approach choice, picking order, spawn region
   closed): a fully closed gripper with an object sitting on top was a false success.
 - Executive: a failed relation is retried after something else succeeds (a blocked object may be free
   by then); the replanner is asked only when nothing else is left to try.
+- Recovery skills by failure code: `Executive(recoveries={FailureCode.COLLISION: "nudge"})` is the default.
+  A recovery that succeeds lets the step be retried even when its code is not retryable on its own. New
+  recovery skills (re-detect, re-grasp, push out of a corner) plug in the same way.
+- Nudge (`ClassicalSkills.nudge`): the closed jaws make a paddle about 50 x 14 mm. It goes down on the
+  crowded side (14 mm of room needed) and sweeps 3.5 or 5 cm. A direction is kept only if the pick planner
+  could grasp the object where it would land; the shortest such push wins. Objects can slide further than
+  planned (up to 10 cm seen); the re-pick checks again.
+- Tried and reverted: releasing over the emptiest spot of the container instead of its centre. Round fruit
+  rolled over the rim more often (72/80 vs 75/80 tidies).
+- Planning speed: IK stops iterating once converged and warm-starts from the previous solution; a pick plan
+  went from 1.2 s to 0.15 s.
 
-## Spawn layout (configs/default.yaml)
+## Spawn layout
 
-Objects now keep 16 mm between footprints and 18 mm from the bowl and bin (was 8 and 15). The spawn fan is
-tight; larger gaps make some seeds impossible to lay out. Clutter handling (pushing a blocker aside) is later work.
+Objects keep 16 mm between footprints and 18 mm from the bowl and bin (was 8 and 15). Larger gaps make some
+seeds impossible to lay out. The simulated jaw pads are 25 mm thick; the real SO-101 jaws measure 10-20 mm in
+the mesh, so the sim refuses slightly more crowded grasps than the real arm would.
 
 ## Next
 
-1.3 approach choice and ordering for the far corners, then 1.6 evaluation harness with splits, 1.7-1.9
-perception v1. Real-arm note: the wedge and pad geometry are properties of this model; the real fingers are
+1.6 evaluation harness with splits (S1 position shift should include the 0.26-0.27 m edge), then 1.7-1.9
+perception v1. Re-measure 1.2 and 1.5 once perception replaces ground truth: position errors will change the
+failure pattern. Real-arm note: the wedge and pad geometry are properties of this model; the real fingers are
 rubber-tipped and the numbers above are sim settings, not calibration.
+
+## Banana yaw bug (found while settling 1.5)
+
+The capsule geom is rotated so its long axis is the body's **x** axis (`world.py`), but `yaw_of` read the body's z axis, which is always vertical for a lying capsule. The yaw then came out as 0 or numerical noise, so the jaws often closed along the banana instead of across it (GRASP_MISSED with a fully closed gripper). Fixed in `smartarm/skills/ground_truth.py`; 8/8 test bananas lift now, and the tidy runs lost most banana failures. The earlier "capsule yaw from R[:,2]" note was wrong. A regression test on yaw would be worth adding.
+
+## Remaining tidy failures (orange)
+
+1. A neighbouring pick shoves the orange toward the base, inside the 0.12 m minimum reach (seed 330: apple pick moves it from 0.165 to 0.111 m). The nudge only fires on COLLISION, and can't push outward from inside the arm's own reach.
+2. A lifted orange bounces out of the bowl and off the table (seed 346, PLACED_OUTSIDE).
+3. A pick sweep knocks an object off the table (seed 330, green_block).
+Picking rollers first (checklist 2.8) addresses 1 and 3; 2 needs a gentler release (lower drop height).

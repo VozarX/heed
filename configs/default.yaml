@@ -45,11 +45,12 @@ sim:
     - {name: purple_block, kind: box,     size: [0.015, 0.015, 0.015],  mass: 0.03, rgba: [0.55, 0.25, 0.75, 1], goal: bin}
 
   # Where loose objects may start: a fan in front of the arm, inside the region where it can
-  # grasp from straight above (see scripts/check_reach.py). Polar around the shoulder pan axis.
+  # grasp from straight above with the full planner, every object kind and orientation
+  # (scripts/grasp_reach_map.py -> docs/grasp_reach_map.txt: 0.12-0.27 m at +-42 deg). Polar around the shoulder.
   spawn:
     origin: [0.0388, 0.0]
-    radius: [0.11, 0.25]
-    azimuth_deg: [-38, 38]
+    radius: [0.12, 0.26]
+    azimuth_deg: [-40, 40]
     min_separation: 0.016     # gap between object footprints (the open jaws need ~25 mm: tighter spots become COLLISION failures)
     container_margin: 0.018
 

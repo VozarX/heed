@@ -62,7 +62,10 @@ class ArmKinematics:
                 JaN = Ja @ N
                 dq2 = JaN.T @ np.linalg.solve(JaN @ JaN.T + 1e-2 * np.eye(3), (down - a) - Ja @ dq)
                 dq = dq + N @ dq2
-            q = np.clip(q + np.clip(dq, -0.25, 0.25), self.lo, self.hi)
+            step = np.clip(dq, -0.25, 0.25)
+            q = np.clip(q + step, self.lo, self.hi)
+            if np.abs(step).max() < 1e-6:   # converged (or stuck at a limit): further iterations change nothing
+                break
         return q
 
     def track(self, target: np.ndarray, q_init: np.ndarray, iters: int = 60, tol: float = 0.001):
@@ -94,16 +97,24 @@ class ArmKinematics:
         point the given way (which side the fixed pad is on matters when planning where the tip stands).
         Prefers small roll changes from `near`. Returns (roll, error_degrees).
         """
-        best = (0.0, 1e9, 1e9)
         period = 2 * math.pi if signed else math.pi
-        for r in np.linspace(self.roll_lo + 0.05, self.roll_hi - 0.05, 361):
-            ax = self.jaw_axis(q4, r)
-            a = math.atan2(ax[1], ax[0])
-            for az in azimuths:
-                err = abs((a - az + period / 2) % period - period / 2) + 2.0 * abs(ax[2])
-                score = err + 0.02 * abs(r - near)
-                if score < best[2]:
-                    best = (r, math.degrees(err), score)
+        lo, hi = self.roll_lo + 0.05, self.roll_hi - 0.05
+
+        def scan(rolls, best):
+            for r in rolls:
+                ax = self.jaw_axis(q4, r)
+                a = math.atan2(ax[1], ax[0])
+                for az in azimuths:
+                    err = abs((a - az + period / 2) % period - period / 2) + 2.0 * abs(ax[2])
+                    score = err + 0.02 * abs(r - near)
+                    if score < best[2]:
+                        best = (r, math.degrees(err), score)
+            return best
+
+        # coarse (4 deg), then fine (0.25 deg) around the best coarse value: 36x fewer kinematics calls
+        best = scan(np.linspace(lo, hi, 91), (0.0, 1e9, 1e9))
+        step = (hi - lo) / 90
+        best = scan(np.clip(np.linspace(best[0] - step, best[0] + step, 33), lo, hi), best)
         return best[0], best[1]
 
     def solve_top_down(

@@ -36,6 +36,7 @@ pytest                              # unit tests
 python scripts/view_scene.py       # interactive viewer (needs a display)
 python scripts/render_preview.py   # overhead, wrist and third-person PNGs
 python scripts/check_reach.py      # where can the arm grasp from straight above?
+python scripts/grasp_reach_map.py  # where can the full grasp planner pick every object kind?
 python scripts/grasp_trials.py --place   # 54 seeded pick+place trials with 95% intervals
 python -m scripts.run_tidy --episodes 20 # tidy the whole table, seeded episodes (run from the repo root)
 ```
@@ -52,7 +53,7 @@ smartarm/
   sim/world.py           tidy-table scene, object layout, ground truth, cameras
   kinematics.py          IK on the arm model (also usable for the real arm)
   core/                  SkillResult, goal graph, Executive (plain Python, no models)
-  skills/                classical pick/place (tier 1) and ground-truth stand-ins for perception
+  skills/                classical pick/place/nudge (tier 1) and ground-truth stand-ins for perception
   geometry.py            pixel + depth <-> world point
   config.py
 configs/default.yaml     every number you may want to change: layout, cameras, home pose, speeds

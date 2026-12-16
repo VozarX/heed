@@ -259,3 +259,48 @@ def test_report_summary_reads_well():
     t.script = {"pick": [FailureCode.IK_UNREACHABLE]}
     rep = Executive(t.skills(), t).run(goal(("apple", "bowl"), ("banana", "bowl")))
     assert rep.summary() == "1 unmet: inside(apple, bowl); 1 already true, 1 failed steps, 0 replans"
+
+
+# ---- recovery skills chosen by failure code ---------------------------------------------------
+def _with_nudge(t, outcomes):
+    """Add a scripted nudge skill: each call pops True (it worked) or False."""
+    def nudge(args):
+        t.calls.append(("nudge", args["object"]))
+        ok = outcomes.pop(0) if outcomes else True
+        return SkillResult.ok("nudge", args) if ok else SkillResult.fail("nudge", args, FailureCode.COLLISION)
+    s = t.skills()
+    s["nudge"] = nudge
+    return s
+
+
+def test_blocked_pick_is_nudged_then_retried():
+    t = table()
+    t.script = {"pick:apple": [FailureCode.COLLISION]}
+    rep = Executive(_with_nudge(t, [True]), t).run(goal(("apple", "bowl")))
+    assert rep.success
+    assert [c for c in t.calls if c[1] == "apple"] == [("pick", "apple"), ("nudge", "apple"), ("pick", "apple"), ]
+    assert any(r.skill == "nudge" and r.succeeded for r in rep.results)
+
+
+def test_failed_nudge_does_not_retry_a_non_retryable_pick():
+    t = table()
+    t.script = {"pick:apple": [FailureCode.COLLISION] * 20}
+    rep = Executive(_with_nudge(t, [False] * 20), t).run(goal(("apple", "bowl")))
+    # pick, nudge fails -> COLLISION is not retryable on its own, and nothing else succeeds to change the scene
+    assert not rep.success
+    assert t.calls.count(("pick", "apple")) == 1 and t.calls.count(("nudge", "apple")) == 1
+
+
+def test_recovery_is_only_used_for_its_failure_code():
+    t = table()
+    t.script = {"pick:apple": [FailureCode.IK_UNREACHABLE] * 20}
+    Executive(_with_nudge(t, []), t).run(goal(("apple", "bowl")))
+    assert ("nudge", "apple") not in t.calls
+
+
+def test_recoveries_can_be_turned_off():
+    t = table()
+    t.script = {"pick:apple": [FailureCode.COLLISION]}
+    rep = Executive(_with_nudge(t, [True]), t, recoveries={}).run(goal(("apple", "bowl"), ("banana", "bowl")))
+    assert ("nudge", "apple") not in t.calls
+    assert rep.success   # still done: apple is retried after banana succeeds

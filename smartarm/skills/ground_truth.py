@@ -26,12 +26,12 @@ class ObjectEstimate:
 
 
 def yaw_of(quat, kind: str = "box") -> float:
-    """Heading about world z. Boxes and spheres: the rotation of the body's x axis. A capsule's long axis is
-    its local z axis, so for capsules the heading is that axis projected onto the table."""
+    """Heading about world z. Boxes and spheres: the rotation of the body's x axis. A capsule's geom is rotated so its long
+    axis is the body's x axis (world.py), so its heading is that axis projected onto the table."""
     if kind == "capsule":
         R = np.zeros(9)
         mujoco.mju_quat2Mat(R, np.asarray(quat, float))
-        axis = R.reshape(3, 3)[:, 2]
+        axis = R.reshape(3, 3)[:, 0]   # the capsule geom is laid along the body's x axis (see world.py)
         return math.atan2(axis[1], axis[0])
     w, x, y, z = quat
     return math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z))

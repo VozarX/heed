@@ -41,11 +41,13 @@ def main() -> None:
             tidy = world.tidy_state()
             row = {"seed": seed, "success": rep.success, "placed": sum(tidy.values()), "steps": len(rep.results),
                    "failed_steps": len(rep.failures()), "replans": rep.replans, "unmet": [r.key() for r in rep.unmet],
-                   "sim_seconds": round(world.data.time, 1)}
+                   "sim_seconds": round(world.data.time, 1),
+                   "nudges": sum(r.skill == "nudge" for r in rep.results),
+                   "nudges_ok": sum(r.skill == "nudge" and r.succeeded for r in rep.results)}
             row["failures"] = [f.to_text() for f in rep.failures()]
             out.append(row)
             print(f"seed {seed}: {'OK ' if rep.success else 'FAIL'} {row['placed']}/6 placed, {row['steps']} steps, "
-                  f"{row['failed_steps']} failed, {rep.summary()}", flush=True)
+                  f"{row['failed_steps']} failed, {row['nudges_ok']}/{row['nudges']} nudges ok, {rep.summary()}", flush=True)
             for f in row["failures"]:
                 print("     ", f)
 
@@ -53,6 +55,9 @@ def main() -> None:
     lo, hi = wilson(k, len(out))
     print(f"\nfull tidy: {k}/{len(out)} = {k/len(out):.0%}  95% CI [{lo:.0%}, {hi:.0%}]   "
           f"mean objects placed {sum(r['placed'] for r in out)/len(out):.1f}/6   ({time.time()-t0:.0f} s wall)")
+    used = [r for r in out if r["nudges"]]
+    print(f"episodes that needed a nudge: {len(used)}, of which fully tidied: {sum(r['success'] for r in used)}; "
+          f"nudges {sum(r['nudges_ok'] for r in out)}/{sum(r['nudges'] for r in out)} succeeded")
     if args.json:
         json.dump(out, open(args.json, "w"), indent=1)
 

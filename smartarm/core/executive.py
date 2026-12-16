@@ -52,12 +52,17 @@ class Executive:
         replanner: Replanner | None = None,
         max_attempts: int = 3,
         max_replans: int = 2,
+        recoveries: Mapping[FailureCode, str] | None = None,
     ):
         self.skills = dict(skills)
         self.state = state
         self.replanner = replanner
         self.max_attempts = max_attempts
         self.max_replans = max_replans
+        # failure code -> skill that may fix the cause; it gets the failed step's args. If it succeeds the
+        # step is tried again even when its failure code is not retryable on its own. Add skills here as
+        # the library grows (re-detect, re-grasp, ...); missing skills are simply skipped.
+        self.recoveries = dict(recoveries) if recoveries is not None else {FailureCode.COLLISION: "nudge"}
 
     # ---- one skill call -----------------------------------------------------------------
     def _call(self, name: str, args: dict) -> SkillResult:
@@ -96,6 +101,13 @@ class Executive:
             failures.append(failed)
             if "recover" in self.skills:  # e.g. open the gripper and go home so the camera sees the table
                 report.results.append(self._call("recover", {}))
+            fix = self.recoveries.get(failed.failure_code)
+            if fix in self.skills and attempt < self.max_attempts:
+                fixed = self._call(fix, dict(failed.args))
+                fixed.attempts = attempt
+                report.results.append(fixed)
+                if fixed.succeeded:
+                    continue
             if not failed.retryable:
                 break
         return False, failures

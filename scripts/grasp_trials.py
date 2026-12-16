@@ -32,7 +32,7 @@ def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--layouts", type=int, default=9, help="seeds per object")
+    ap.add_argument("--layouts", type=int, default=9, help="layouts (seeds); each gives one pick per object")
     ap.add_argument("--first-seed", type=int, default=100, help="seeds 0-99 are for development; trials start at 100")
     ap.add_argument("--place", action="store_true", help="after a successful pick, place into the goal container")
     ap.add_argument("--json", default="", help="write per-trial results to this file")
@@ -56,15 +56,27 @@ def main() -> None:
                 print(f"seed {seed:3d} {name:11s} pick={'OK ' if row['pick'] else row['code']}"
                       + (f" place={'OK' if row.get('place') else row.get('place_code')}" if 'place' in row else ""), flush=True)
 
+    # 1.2 is about physics, so the headline is holds among grasps actually attempted; planner refusals
+    # (reach, something in the way) are counted separately and belong to the reach/clutter work
+    def attempted(r):
+        return r["pick"] or r["code"] == "GRASP_MISSED"
+
     by_obj = defaultdict(list)
     for r in rows:
         by_obj[r["object"]].append(r)
-    print("\nobject       picks held        95% CI")
-    for name, rs in by_obj.items():
-        k = sum(r["pick"] for r in rs); lo, hi = wilson(k, len(rs))
-        print(f"{name:11s}  {k:3d}/{len(rs):<3d} {k/len(rs):6.1%}    [{lo:.0%}, {hi:.0%}]")
-    k = sum(r["pick"] for r in rows); lo, hi = wilson(k, len(rows))
-    print(f"{'ALL':11s}  {k:3d}/{len(rows):<3d} {k/len(rows):6.1%}    [{lo:.0%}, {hi:.0%}]   ({time.time()-t0:.0f} s)")
+    print("\nobject       attempted  held   held/attempted   95% CI      refused: reach  blocked")
+    for name, rs in list(by_obj.items()) + [("ALL", rows)]:
+        att = [r for r in rs if attempted(r)]
+        k = sum(r["pick"] for r in att)
+        lo, hi = wilson(k, len(att))
+        reach = sum(r["code"] == "IK_UNREACHABLE" for r in rs)
+        blocked = sum(r["code"] == "COLLISION" for r in rs)
+        print(f"{name:11s}  {len(att):6d}   {k:5d}   {k/max(len(att),1):10.1%}      [{lo:.0%}, {hi:.0%}]"
+              f"     {reach:10d}  {blocked:7d}")
+    k = sum(r["pick"] for r in rows)
+    lo, hi = wilson(k, len(rows))
+    print(f"all picks (refusals count as failures): {k}/{len(rows)} = {k/len(rows):.1%}  [{lo:.0%}, {hi:.0%}]"
+          f"   ({time.time()-t0:.0f} s)")
     if args.place:
         n = sum(r["pick"] for r in rows); kp = sum(bool(r.get("place")) for r in rows); lo, hi = wilson(kp, n)
         print(f"place given a held object: {kp}/{n} {kp/max(n,1):.1%}  [{lo:.0%}, {hi:.0%}]")

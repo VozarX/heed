@@ -50,6 +50,8 @@ agent hurt, structured text helped).
 ```
 Failure codes: `NOT_DETECTED, IK_UNREACHABLE, GRASP_MISSED, SLIPPED, PLACED_OUTSIDE, COLLISION, TIMEOUT, OBJECT_MOVED, ERROR` (`ERROR` = a skill crashed or was called wrongly; never retried).
 
+Recovery skills are chosen by failure code (`Executive(recoveries=...)`, default `COLLISION -> nudge`). A recovery that succeeds lets the failed step run again even if its code is not retryable on its own.
+
 ## Skill tiers (same `pick` / `place` signature)
 1. **Classical zero-shot:** open-vocab detector -> SAM2 mask -> depth -> top-down grasp -> IK. Includes a 5-DOF
    reachability check (gripper yaw is tied to the base angle on the SO-101).
