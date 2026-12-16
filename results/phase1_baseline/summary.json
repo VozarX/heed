@@ -1,0 +1,130 @@
+{
+  "S0": {
+    "n": 40,
+    "successes": 38,
+    "rate": 0.95,
+    "ci": [
+      0.834958291820748,
+      0.9861796228538989
+    ],
+    "mean_sim_seconds_success": 88.28157894736843,
+    "mean_placed": 5.95,
+    "failure_codes": {
+      "COLLISION": 8,
+      "GRASP_MISSED": 4,
+      "IK_UNREACHABLE": 8,
+      "PLACED_OUTSIDE": 1
+    },
+    "unmet_objects": {
+      "orange": 1,
+      "apple": 1
+    },
+    "errors": 0
+  },
+  "S1": {
+    "n": 40,
+    "successes": 22,
+    "rate": 0.55,
+    "ci": [
+      0.39828829888440775,
+      0.6929492471905531
+    ],
+    "mean_sim_seconds_success": 88.41363636363636,
+    "mean_placed": 4.05,
+    "failure_codes": {
+      "IK_UNREACHABLE": 85,
+      "COLLISION": 7,
+      "GRASP_MISSED": 39,
+      "SLIPPED": 1
+    },
+    "unmet_objects": {
+      "apple": 10,
+      "banana": 11,
+      "blue_block": 15,
+      "green_block": 15,
+      "orange": 12,
+      "purple_block": 15
+    },
+    "errors": 0,
+    "by_shift_cm": {
+      "2": [
+        9,
+        10
+      ],
+      "5": [
+        10,
+        10
+      ],
+      "10": [
+        3,
+        10
+      ],
+      "15": [
+        0,
+        10
+      ]
+    },
+    "by_in_reach": {
+      "True": [
+        22,
+        26
+      ],
+      "False": [
+        0,
+        14
+      ]
+    }
+  },
+  "S2": {
+    "n": 40,
+    "successes": 24,
+    "rate": 0.6,
+    "ci": [
+      0.445956198273935,
+      0.7365188938759863
+    ],
+    "mean_sim_seconds_success": 90.2375,
+    "mean_placed": 5.55,
+    "failure_codes": {
+      "PLACED_OUTSIDE": 44,
+      "IK_UNREACHABLE": 14,
+      "COLLISION": 14,
+      "GRASP_MISSED": 9
+    },
+    "unmet_objects": {
+      "orange": 3,
+      "purple_block": 12,
+      "banana": 1,
+      "blue_block": 2
+    },
+    "errors": 0
+  },
+  "S6": {
+    "n": 40,
+    "successes": 3,
+    "rate": 0.075,
+    "ci": [
+      0.025835556771858226,
+      0.19864530159097524
+    ],
+    "mean_sim_seconds_success": 44.333333333333336,
+    "mean_placed": 4.725,
+    "failure_codes": {
+      "COLLISION": 128,
+      "GRASP_MISSED": 50,
+      "PLACED_OUTSIDE": 1
+    },
+    "unmet_objects": {
+      "blue_block": 11,
+      "apple": 5,
+      "purple_block": 8,
+      "banana": 12,
+      "green_block": 10,
+      "orange": 5
+    },
+    "errors": 0,
+    "destructive_moves": 0,
+    "redundant_picks": 0,
+    "mean_objects_to_fix": 3.0
+  }
+}

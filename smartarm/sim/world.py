@@ -216,6 +216,16 @@ class SimWorld:
         self.step(sim["settle_seconds"])
         return self.object_poses()
 
+    def put_object(self, name: str, x: float, y: float, z: float | None = None, yaw: float = 0.0) -> None:
+        """Teleport one object (zero velocity). Default height: resting on the table. Call `step` to let it settle."""
+        o = self.object_cfg[name]
+        adr = self.model.joint(f"{name}_free").qposadr[0]
+        dof = self.model.joint(f"{name}_free").dofadr[0]
+        self.data.qpos[adr : adr + 3] = [x, y, (o["_rest_z"] + 0.001) if z is None else z]
+        self.data.qpos[adr + 3 : adr + 7] = _qaxis([0, 0, 1], yaw)
+        self.data.qvel[dof : dof + 6] = 0.0
+        mujoco.mj_forward(self.model, self.data)
+
     def _sample_layout(self, rng) -> dict[str, tuple[float, float, float]]:
         sp = self.cfg["sim"]["spawn"]
         ox, oy = sp["origin"]

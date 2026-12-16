@@ -38,7 +38,8 @@ python scripts/render_preview.py   # overhead, wrist and third-person PNGs
 python scripts/check_reach.py      # where can the arm grasp from straight above?
 python scripts/grasp_reach_map.py  # where can the full grasp planner pick every object kind?
 python scripts/grasp_trials.py --place   # 54 seeded pick+place trials with 95% intervals
-python -m scripts.run_tidy --episodes 20 # tidy the whole table, seeded episodes (run from the repo root)
+python -m scripts.run_tidy --episodes 20           # tidy the whole table, seeded episodes (run from the repo root)
+python -m scripts.evaluate --episodes 40 --workers 3  # splits S0/S1/S2/S6 with 95% CIs, resumable; writes results/eval/report.md
 ```
 
 Headless Linux (no display): `xvfb-run -a env MUJOCO_GL=glfw python scripts/smoke_test.py`,
@@ -59,7 +60,7 @@ smartarm/
 configs/default.yaml     every number you may want to change: layout, cameras, home pose, speeds
 assets/so101/            official SO-101 MuJoCo model (Apache-2.0, see SOURCE.md)
 scripts/                 smoke test, viewer, previews, reach analysis,
-                         grasp_trials.py (does the pick hold?), run_tidy.py (full tidy over seeded layouts)
+                         grasp_trials.py (does the pick hold?), run_tidy.py (full tidy over seeded layouts), evaluate.py (test splits with CIs)
 tests/
 docs/                    architecture, phase notes, reach map
 requirements-lock.txt    pinned dependency versions

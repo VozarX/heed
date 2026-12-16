@@ -90,3 +90,40 @@ The capsule geom is rotated so its long axis is the body's **x** axis (`world.py
 2. A lifted orange bounces out of the bowl and off the table (seed 346, PLACED_OUTSIDE).
 3. A pick sweep knocks an object off the table (seed 330, green_block).
 Picking rollers first (checklist 2.8) addresses 1 and 3; 2 needs a gentler release (lower drop height).
+
+## 1.6 Evaluation harness
+
+`python -m scripts.evaluate --splits S0,S1,S2,S6 --episodes 40 --out results/phase1_baseline --workers 3`
+(code in `smartarm/evaluation.py`, tests in `tests/test_evaluation.py`).
+
+- Every finished episode is appended to `episodes.jsonl`; reruns skip finished episodes (`--budget` stops cleanly,
+  `--redo` discards the chosen splits after a code change). Outputs: `episodes.jsonl`, `summary.json`, `report.md`.
+- Seeds: 0-99 development, 100-199 grasp trials, 200-499 tidy tuning, **1000+ evaluation** (S0 1000, S1 2000, S2 3000,
+  S6 6000). Never tune on those.
+- S0 fresh layouts of the seen objects. S1 bowl and bin each moved 2/5/10/15 cm in a random direction (cycled by
+  episode); if the move leaves no room for a layout the directions are redrawn. S2 sizes (spheres x0.89-1.16, banana
+  x0.9-1.2, blocks x0.85-1.2) and colours changed. S6 three objects start in the right container, one or two in the
+  wrong one, the rest on the table.
+- Each episode logs success, objects placed, sim time, failed-step codes, unplaced objects, nudges, replans, and for S6
+  objects that went from right to wrong and redundant pick-ups. A crash is logged as a failed episode (`error`).
+- 40 episodes a split, 3 workers: about 4 minutes for all four splits on the laptop.
+
+### Baseline (classical skills, ground truth, 160 episodes, seeds 1000+/2000+/3000+/6000+)
+
+| Split | Full tidy | 95% CI |
+| --- | --- | --- |
+| S0 | 38/40 = 95% | 83-99% |
+| S1 | 22/40 = 55% | 40-69% |
+| S2 | 24/40 = 60% | 45-74% |
+| S6 | 3/40 = 8% | 3-20% |
+
+What the numbers say:
+- **S0 confirms 1.5** on seeds the code was never tuned on (95%, CI 83-99%).
+- **S1 is mostly the arm's reach.** Both containers inside the grasp band: 22/26; one outside it: 0/14. By shift: 2 cm 9/10,
+  5 cm 10/10, 10 cm 3/10, 15 cm 0/10. Reported in `by_in_reach` so a wider-reach arm (lab arm) can be compared fairly.
+- **S2 failures are bin capacity, not object size.** The third block lands on the first two in the middle of the bin
+  (stack height 0.08 m), and `is_in_container` rejects it above the rim. `place` releases over the centre every time.
+  A free-spot release (tried in 1.5 for S0, which only has 0.03 m blocks and was neutral or worse there) would fix this.
+- **S6 fails on picking out of a container.** 128 COLLISION steps: the pads hit the bowl or bin wall. No destructive
+  moves and no redundant pick-ups: the Executive leaves finished objects alone. Needs a retrieve-from-container skill
+  (checklist 4.4).
