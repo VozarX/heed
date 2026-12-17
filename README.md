@@ -1,13 +1,44 @@
-# HEED
+<h1 align="center">HEED</h1>
+<p align="center"><b>H</b>ear · <b>E</b>xecute · <b>E</b>valuate · <b>D</b>ecide<br>
+Tell a robot arm what you want. It works out the steps, does them, and checks its own work.</p>
 
-Language-controlled SO-101 robot arm. A spoken or typed instruction such as *"tidy the table: fruit in
-the bowl, blocks in the bin"* is broken into steps by an LLM, carried out by classical and VLA
-skills, and checked step by step by a perception loop (fast detector + depth, later touch sensing).
-Simulation first, then the real arm.
+<p align="center"><img src="docs/media/heed_hero.gif" alt="HEED tidying a simulated table: fruit into the bowl, blocks into the bin" width="720"></p>
+<p align="center"><sub>One tidy episode in simulation (about 6x real time): <i>"tidy the table: fruit in the bowl, blocks in the bin"</i>.
+Left: third-person view. Right: the arm's own overhead and wrist cameras.</sub></p>
 
-**Status: Phase 0 done** (simulated arm, scene, hardware interface, tests, pinned installs).
-Next: Phase 1, a classical zero-shot pick-and-place baseline with structured results and a goal-graph
-executor. The roadmap and SWOT live on the project whiteboard. HEED = **H**ear, **E**xecute, **E**valuate, **D**ecide: the loop the system runs (and "heed" means to listen and pay attention). The Python package is still called `smartarm` for now.
+<p align="center">
+<img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10%2B-3776ab">
+<img alt="MuJoCo" src="https://img.shields.io/badge/sim-MuJoCo-orange">
+<img alt="Robot" src="https://img.shields.io/badge/arm-SO--101-yellow">
+<img alt="Status" src="https://img.shields.io/badge/status-Phase%201%20(simulation)-blue">
+</p>
+
+HEED turns a spoken or typed instruction into a task for a low-cost robot arm (the open-source SO-101). A language model breaks the
+instruction into a **goal** ("the apple is inside the bowl"), plain Python carries it out step by step with classical and learned
+skills, and a camera loop checks whether each goal is true. It starts in simulation and moves to a physical arm later.
+Python package name: `smartarm` (renaming it is on the to-do list).
+
+## Where it stands
+
+| Phase | What | Status |
+|---|---|---|
+| 0 | Simulated SO-101, scene, hardware interface, tests | done |
+| 1 | Classical pick-and-place baseline, perception, goal-graph executor, demo recorder | **done for the hero task** |
+| 2 | Voice and LLM planner ("tidy the table" to a goal graph) | next |
+| 3 | Learned skills (VLA) compared with the classical ones | planned |
+| 4+ | Real SO-101 arm | planned |
+
+**Hero task:** *tidy the table*: apple, orange and banana go into the bowl; three blocks go into the bin.
+
+| Measured in simulation | Result |
+|---|---|
+| Full tidy with ground-truth poses, 95 seeded episodes | 87/95 (92 %) |
+| Grasp holds with poses from depth only (no object kinds), 196 attempted picks | 194/196 (99 %) |
+| Full tidy with **no ground truth** (OWLv2 names objects, SAM2 masks, depth for geometry; the camera judges the goal), 12 seeded episodes | 12/12 |
+| Naming objects with OWLv2, 30 layouts, 180 objects | 180/180 |
+
+These are simulation numbers on seeded layouts, with confidence intervals in `docs/`. Real-arm numbers will come later.
+Known gaps are listed in [docs/phase1_notes.md](docs/phase1_notes.md).
 
 ## How it works
 
@@ -42,6 +73,9 @@ python -m scripts.run_tidy --episodes 20           # tidy the whole table, seede
 python -m scripts.perception_eval --layouts 30     # pose error of the perception pipeline vs ground truth
 python scripts/grasp_trials.py --place --perception  # pick from overhead RGB-D poses instead of ground truth
 python -m scripts.perception_eval --detector openvocab --layouts 5 --debug-dir output/ov  # OWLv2 + SAM2 (pip install torch transformers)
+python3 -m scripts.run_tidy --perception --episodes 12   # no ground truth: camera-only perception and goal check (add --namer owl --refine sam for the real models)
+python3 -m scripts.record_demos --episodes 3        # save scripted episodes as a LeRobot-style dataset (pip install pyarrow imageio imageio-ffmpeg)
+python3 -m scripts.make_clip                        # render the devlog clip and the README GIF
 python -m scripts.evaluate --episodes 40 --workers 3  # splits S0/S1/S2/S6 with 95% CIs, resumable; writes results/eval/report.md
 ```
 

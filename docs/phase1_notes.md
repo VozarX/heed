@@ -267,3 +267,6 @@ Software rendering costs about 0.1 s per frame per camera, so a full tidy episod
 `python -m scripts.record_demos --out datasets/hero_gt --episodes 3`. Not yet checked: loading the result with the `lerobot` package itself.
 
 First dataset (laptop, seeds 2000-2002, 573 s): 3/3 episodes saved, 897/876/901 frames (about 90 s each at 10 fps, 2674 frames total), 12 skill segments each (6 pick + 6 place, all successful), 4.8 MB with overhead and wrist video. Read back with `load_episode`; not yet loaded with the `lerobot` package itself.
+
+## F1.1 / F1.2 (devlog clip, README)
+`python3 -m scripts.make_clip --seed 2000` renders one tidy episode: third-person view, overhead and wrist cameras, caption with the running skill and a tidy counter. Writes `output/clips/heed_hero.mp4` (devlog clip, 3x real time) and `docs/media/heed_hero.gif` (README, about 6x). Weekly: re-run with a new seed after each milestone and post the mp4.
