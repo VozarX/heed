@@ -19,10 +19,12 @@ class ObjectEstimate:
     name: str
     position: np.ndarray   # centre, world frame, metres
     yaw: float             # rotation about world z, rad (for a capsule: direction of its long axis)
-    kind: str              # sphere | box | capsule
+    kind: str              # sphere | box | capsule | generic (from geometry alone)
     half_height: float     # centre to top
     resting_z: float       # centre height when lying on the table
     half_width: float      # half the object's size across the jaws (sphere/capsule radius, box half-side)
+    half_length: float = 0.0   # half the size along `yaw` (generic estimates only; 0 = unknown)
+    fill: float = 0.0          # footprint area / its smallest enclosing rectangle (generic only): ~1 flat-sided, ~0.79 round
 
 
 def yaw_of(quat, kind: str = "box") -> float:
@@ -47,6 +49,8 @@ class GroundTruthLocator:
             return None
         o = self.world.object_cfg[name]
         size = o["size"]
+        if o["kind"] == "compound":      # bounding half extents; the estimate is box-like
+            return ObjectEstimate(name, pose.position.copy(), yaw_of(pose.quaternion, "box"), "box", size[2], o["_rest_z"], min(size[0], size[1]))
         half_height = size[2] if o["kind"] == "box" else size[0]
         return ObjectEstimate(name, pose.position.copy(), yaw_of(pose.quaternion, o["kind"]), o["kind"], half_height, o["_rest_z"], size[0])
 

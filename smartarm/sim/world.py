@@ -54,7 +54,8 @@ class SimWorld:
         self.arm_qpos = [self.model.joint(n).qposadr[0] for n in JOINT_NAMES]
         self.arm_dof = [self.model.joint(n).dofadr[0] for n in JOINT_NAMES]
         self.arm_act = [self.model.actuator(n).id for n in JOINT_NAMES]
-        self.reset(self._seed)
+        # the first layout holds the seen objects only (a config with many novel objects cannot fit them all on the table at once)
+        self.reset(self._seed, [n for n, o in self.object_cfg.items() if o.get("tier", "A") == "A"])
 
     # ---- scene construction --------------------------------------------------
     def _build(self) -> mujoco.MjModel:
@@ -155,7 +156,7 @@ class SimWorld:
                 quat=quat, rgba=c["rgba"],
             )
         self.containers["bowl"] = dict(
-            shape="circle", center=np.array([cx, cy]), inner_radius=r_rim,
+            shape="circle", center=np.array([cx, cy]), inner_radius=r_rim, floor_radius=r0,
             floor_z=floor_top, rim_z=floor_top + h,
         )
 
@@ -216,8 +217,26 @@ class SimWorld:
                 quat=_qaxis([0, 1, 0], math.pi / 2), **common,
             )
             o["_rest_z"], o["_extent"] = size[0], 0.8 * (size[0] + size[1])  # footprint is a slim oval, not a circle
+        elif kind == "compound":
+            # an object built from several simple parts (mug = cylinder + handle, keys = ring + blade ...). Each part:
+            # {shape: box|cylinder|sphere|capsule, size: [...], pos: [x,y,z], euler_deg: [rx,ry,rz], rgba: [...], mass_share: f}
+            # `size` of the object is its bounding half extents; `rest_z` the origin's height when it lies on the table.
+            parts = o["parts"]
+            total = sum(p.get("mass_share", 1.0) for p in parts)
+            for i, part in enumerate(parts):
+                shape = {"box": mujoco.mjtGeom.mjGEOM_BOX, "cylinder": mujoco.mjtGeom.mjGEOM_CYLINDER,
+                         "sphere": mujoco.mjtGeom.mjGEOM_SPHERE, "capsule": mujoco.mjtGeom.mjGEOM_CAPSULE}[part["shape"]]
+                psize = list(part["size"]) + [0.0] * (3 - len(part["size"]))
+                body.add_geom(name=f"{o['name']}_geom" + (str(i) if i else ""), type=shape, size=psize,
+                              pos=part.get("pos", [0, 0, 0]), quat=_euler_deg_to_quat(part.get("euler_deg", [0, 0, 0])),
+                              **{**common, "rgba": part.get("rgba", o["rgba"]), "mass": o["mass"] * part.get("mass_share", 1.0) / total})
+            o["_rest_z"], o["_extent"] = float(o["rest_z"]), math.hypot(size[0], size[1])
         else:
             raise ValueError(f"unknown object kind {kind!r}")
+        if o.get("rest_z") is not None:
+            o["_rest_z"] = float(o["rest_z"])
+        if o.get("tier", "A") != "A":
+            o["_extent"] *= 0.8      # novel objects are long and thin: the circle around the footprint is too roomy (worst case a 6 mm gap)
         if o.get("visual"):
             self._add_visual(body, o)
 
@@ -245,19 +264,23 @@ class SimWorld:
         )
 
     # ---- reset / layout ------------------------------------------------------
-    def reset(self, seed: int | None = None) -> dict[str, Pose]:
-        """Put the arm in its ready pose and scatter the objects. Same seed = same layout."""
+    def reset(self, seed: int | None = None, names: list[str] | None = None) -> dict[str, Pose]:
+        """Put the arm in its ready pose and scatter the objects. Same seed = same layout. `names`: only these objects go on the
+        table (the rest are parked far away, like the trial scripts do); None = all."""
         sim = self.cfg["sim"]
         rng = np.random.default_rng(self._seed if seed is None else seed)
         mujoco.mj_resetData(self.model, self.data)
         home = np.array(self.cfg["arm"]["home"], float)
         self.data.qpos[self.arm_qpos] = home
         self.data.ctrl[self.arm_act] = home
-        for name, (x, y, yaw) in self._sample_layout(rng).items():
+        for name, (x, y, yaw) in self._sample_layout(rng, names).items():
             o = self.object_cfg[name]
             adr = self.model.joint(f"{name}_free").qposadr[0]
             self.data.qpos[adr : adr + 3] = [x, y, o["_rest_z"] + 0.001]
             self.data.qpos[adr + 3 : adr + 7] = _qaxis([0, 0, 1], yaw)
+        for i, name in enumerate(n for n in self.object_cfg if names is not None and n not in names):
+            adr = self.model.joint(f"{name}_free").qposadr[0]
+            self.data.qpos[adr : adr + 3] = [1.0 + 0.3 * (i % 8), 1.0 + 0.3 * (i // 8), -0.2]
         mujoco.mj_forward(self.model, self.data)
         self.step(sim["settle_seconds"])
         return self.object_poses()
@@ -272,7 +295,7 @@ class SimWorld:
         self.data.qvel[dof : dof + 6] = 0.0
         mujoco.mj_forward(self.model, self.data)
 
-    def _sample_layout(self, rng) -> dict[str, tuple[float, float, float]]:
+    def _sample_layout(self, rng, names: list[str] | None = None) -> dict[str, tuple[float, float, float]]:
         sp = self.cfg["sim"]["spawn"]
         ox, oy = sp["origin"]
         r0, r1 = sp["radius"]
@@ -280,7 +303,10 @@ class SimWorld:
         for _attempt in range(50):  # dense layouts occasionally jam: start over
             placed: list[tuple[float, float, float]] = []  # x, y, extent
             out = {}
-            for name, o in self.object_cfg.items():
+            todo = [(n, c) for n, c in self.object_cfg.items() if names is None or n in names]
+            if names is not None:        # big objects first: they are the hard ones to fit (the default six keep their old order and layouts)
+                todo.sort(key=lambda nc: -nc[1]["_extent"])
+            for name, o in todo:
                 ext = o["_extent"]
                 for _ in range(200):
                     r = math.sqrt(rng.uniform(r0**2, r1**2))  # uniform over area
@@ -330,7 +356,8 @@ class SimWorld:
 
     def tidy_state(self) -> dict[str, bool]:
         """For each object: is it in the container the task wants it in?"""
-        return {n: self.is_in_container(n, o["goal"]) for n, o in self.object_cfg.items()}
+        return {n: (self.is_in_container(n, o["goal"]) if o.get("goal") else not any(self.is_in_container(n, c) for c in self.containers))
+                for n, o in self.object_cfg.items()}
 
     # ---- cameras -------------------------------------------------------------
     def _renderer(self, h: int, w: int) -> mujoco.Renderer:

@@ -1,0 +1,1902 @@
+[
+ {
+  "seed": 100,
+  "object": "apple",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 7.7,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 100,
+  "object": "orange",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 100,
+  "object": "banana",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 5.9,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 100,
+  "object": "blue_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 100,
+  "object": "green_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 3.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 100,
+  "object": "purple_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 4.4,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 101,
+  "object": "apple",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 7.7,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 101,
+  "object": "orange",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.2,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 101,
+  "object": "banana",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 101,
+  "object": "blue_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 2.3,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 101,
+  "object": "green_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 7.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 101,
+  "object": "purple_block",
+  "pick": false,
+  "code": "COLLISION",
+  "tilt_deg": 0.0
+ },
+ {
+  "seed": 102,
+  "object": "apple",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 8.1,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 102,
+  "object": "orange",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 3.6,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 102,
+  "object": "banana",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 1.8,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 102,
+  "object": "blue_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 102,
+  "object": "green_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 7.1,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 102,
+  "object": "purple_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 103,
+  "object": "apple",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 3.8,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 103,
+  "object": "orange",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 7.5,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 103,
+  "object": "banana",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 3.6,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 103,
+  "object": "blue_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 5.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 103,
+  "object": "green_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 103,
+  "object": "purple_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 104,
+  "object": "apple",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 104,
+  "object": "orange",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 2.2,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 104,
+  "object": "banana",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 5.1,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 104,
+  "object": "blue_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 104,
+  "object": "green_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 4.1,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 104,
+  "object": "purple_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.1,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 105,
+  "object": "apple",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 105,
+  "object": "orange",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 105,
+  "object": "banana",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 4.6,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 105,
+  "object": "blue_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 4.7,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 105,
+  "object": "green_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 6.6,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 105,
+  "object": "purple_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 106,
+  "object": "apple",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.2,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 106,
+  "object": "orange",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 9.4,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 106,
+  "object": "banana",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 4.6,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 106,
+  "object": "blue_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 4.3,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 106,
+  "object": "green_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 106,
+  "object": "purple_block",
+  "pick": false,
+  "code": "COLLISION",
+  "tilt_deg": 0.0
+ },
+ {
+  "seed": 107,
+  "object": "apple",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 8.9,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 107,
+  "object": "orange",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 8.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 107,
+  "object": "banana",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 107,
+  "object": "blue_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 3.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 107,
+  "object": "green_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 6.5,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 107,
+  "object": "purple_block",
+  "pick": false,
+  "code": "COLLISION",
+  "tilt_deg": 0.0
+ },
+ {
+  "seed": 108,
+  "object": "apple",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 5.7,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 108,
+  "object": "orange",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 1.7,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 108,
+  "object": "banana",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 5.1,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 108,
+  "object": "blue_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 108,
+  "object": "green_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 7.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 108,
+  "object": "purple_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 109,
+  "object": "apple",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 10.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 109,
+  "object": "orange",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.8,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 109,
+  "object": "banana",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 109,
+  "object": "blue_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 109,
+  "object": "green_block",
+  "pick": false,
+  "code": "GRASP_MISSED",
+  "tilt_deg": 4.2
+ },
+ {
+  "seed": 109,
+  "object": "purple_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 5.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 110,
+  "object": "apple",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 110,
+  "object": "orange",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 7.5,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 110,
+  "object": "banana",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 110,
+  "object": "blue_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 4.4,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 110,
+  "object": "green_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 3.8,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 110,
+  "object": "purple_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 5.1,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 111,
+  "object": "apple",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 3.7,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 111,
+  "object": "orange",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 2.5,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 111,
+  "object": "banana",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 6.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 111,
+  "object": "blue_block",
+  "pick": false,
+  "code": "COLLISION",
+  "tilt_deg": 0.9
+ },
+ {
+  "seed": 111,
+  "object": "green_block",
+  "pick": false,
+  "code": "COLLISION",
+  "tilt_deg": 0.0
+ },
+ {
+  "seed": 111,
+  "object": "purple_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 5.7,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 112,
+  "object": "apple",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 112,
+  "object": "orange",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 12.1,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 112,
+  "object": "banana",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 3.4,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 112,
+  "object": "blue_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 112,
+  "object": "green_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 4.7,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 112,
+  "object": "purple_block",
+  "pick": false,
+  "code": "COLLISION",
+  "tilt_deg": 8.1
+ },
+ {
+  "seed": 113,
+  "object": "apple",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 113,
+  "object": "orange",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 9.2,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 113,
+  "object": "banana",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 6.3,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 113,
+  "object": "blue_block",
+  "pick": false,
+  "code": "COLLISION",
+  "tilt_deg": 0.0
+ },
+ {
+  "seed": 113,
+  "object": "green_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 113,
+  "object": "purple_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 5.9,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 114,
+  "object": "apple",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 1.6,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 114,
+  "object": "orange",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 1.6,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 114,
+  "object": "banana",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 5.3,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 114,
+  "object": "blue_block",
+  "pick": false,
+  "code": "COLLISION",
+  "tilt_deg": 0.0
+ },
+ {
+  "seed": 114,
+  "object": "green_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 5.6,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 114,
+  "object": "purple_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 3.9,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 115,
+  "object": "apple",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 5.3,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 115,
+  "object": "orange",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 3.2,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 115,
+  "object": "banana",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 5.2,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 115,
+  "object": "blue_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 115,
+  "object": "green_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 3.4,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 115,
+  "object": "purple_block",
+  "pick": false,
+  "code": "COLLISION",
+  "tilt_deg": 0.0
+ },
+ {
+  "seed": 116,
+  "object": "apple",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.1,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 116,
+  "object": "orange",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 1.3,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 116,
+  "object": "banana",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 116,
+  "object": "blue_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 4.5,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 116,
+  "object": "green_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 7.7,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 116,
+  "object": "purple_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 5.2,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 117,
+  "object": "apple",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 117,
+  "object": "orange",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 5.2,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 117,
+  "object": "banana",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 7.2,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 117,
+  "object": "blue_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 4.2,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 117,
+  "object": "green_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 9.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 117,
+  "object": "purple_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 118,
+  "object": "apple",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 4.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 118,
+  "object": "orange",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 2.5,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 118,
+  "object": "banana",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 5.3,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 118,
+  "object": "blue_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 118,
+  "object": "green_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 118,
+  "object": "purple_block",
+  "pick": false,
+  "code": "COLLISION",
+  "tilt_deg": 5.1
+ },
+ {
+  "seed": 119,
+  "object": "apple",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 119,
+  "object": "orange",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 11.5,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 119,
+  "object": "banana",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 3.2,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 119,
+  "object": "blue_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 4.3,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 119,
+  "object": "green_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 119,
+  "object": "purple_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 120,
+  "object": "apple",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 2.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 120,
+  "object": "orange",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 11.5,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 120,
+  "object": "banana",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 120,
+  "object": "blue_block",
+  "pick": false,
+  "code": "COLLISION",
+  "tilt_deg": 0.0
+ },
+ {
+  "seed": 120,
+  "object": "green_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 9.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 120,
+  "object": "purple_block",
+  "pick": false,
+  "code": "COLLISION",
+  "tilt_deg": 8.2
+ },
+ {
+  "seed": 121,
+  "object": "apple",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 2.2,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 121,
+  "object": "orange",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 1.9,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 121,
+  "object": "banana",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 121,
+  "object": "blue_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 6.8,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 121,
+  "object": "green_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 3.5,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 121,
+  "object": "purple_block",
+  "pick": false,
+  "code": "COLLISION",
+  "tilt_deg": 8.8
+ },
+ {
+  "seed": 122,
+  "object": "apple",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 122,
+  "object": "orange",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 7.4,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 122,
+  "object": "banana",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 5.7,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 122,
+  "object": "blue_block",
+  "pick": false,
+  "code": "COLLISION",
+  "tilt_deg": 1.7
+ },
+ {
+  "seed": 122,
+  "object": "green_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 122,
+  "object": "purple_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 123,
+  "object": "apple",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 10.1,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 123,
+  "object": "orange",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 7.1,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 123,
+  "object": "banana",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 123,
+  "object": "blue_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 123,
+  "object": "green_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 123,
+  "object": "purple_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 7.1,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 124,
+  "object": "apple",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.3,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 124,
+  "object": "orange",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 3.6,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 124,
+  "object": "banana",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 6.4,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 124,
+  "object": "blue_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 1.7,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 124,
+  "object": "green_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 8.5,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 124,
+  "object": "purple_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 125,
+  "object": "apple",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 4.6,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 125,
+  "object": "orange",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 10.4,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 125,
+  "object": "banana",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 6.5,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 125,
+  "object": "blue_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 125,
+  "object": "green_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 9.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 125,
+  "object": "purple_block",
+  "pick": false,
+  "code": "COLLISION",
+  "tilt_deg": 0.0
+ },
+ {
+  "seed": 126,
+  "object": "apple",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.4,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 126,
+  "object": "orange",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 3.1,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 126,
+  "object": "banana",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 126,
+  "object": "blue_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 126,
+  "object": "green_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 4.7,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 126,
+  "object": "purple_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 6.2,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 127,
+  "object": "apple",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 127,
+  "object": "orange",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 12.3,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 127,
+  "object": "banana",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 3.9,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 127,
+  "object": "blue_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 127,
+  "object": "green_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 127,
+  "object": "purple_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 6.6,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 128,
+  "object": "apple",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 11.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 128,
+  "object": "orange",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 1.7,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 128,
+  "object": "banana",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 7.6,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 128,
+  "object": "blue_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 1.1,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 128,
+  "object": "green_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 128,
+  "object": "purple_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 129,
+  "object": "apple",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 129,
+  "object": "orange",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 5.6,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 129,
+  "object": "banana",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 6.8,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 129,
+  "object": "blue_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 129,
+  "object": "green_block",
+  "pick": false,
+  "code": "COLLISION",
+  "tilt_deg": 0.0
+ },
+ {
+  "seed": 129,
+  "object": "purple_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 5.1,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 130,
+  "object": "apple",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 8.4,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 130,
+  "object": "orange",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 1.5,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 130,
+  "object": "banana",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 4.9,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 130,
+  "object": "blue_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 130,
+  "object": "green_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 130,
+  "object": "purple_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 7.4,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 131,
+  "object": "apple",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 2.2,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 131,
+  "object": "orange",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 4.9,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 131,
+  "object": "banana",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 131,
+  "object": "blue_block",
+  "pick": false,
+  "code": "GRASP_MISSED",
+  "tilt_deg": 3.2
+ },
+ {
+  "seed": 131,
+  "object": "green_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 131,
+  "object": "purple_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 4.6,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 132,
+  "object": "apple",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 11.2,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 132,
+  "object": "orange",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 2.4,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 132,
+  "object": "banana",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 132,
+  "object": "blue_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 1.4,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 132,
+  "object": "green_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 132,
+  "object": "purple_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 6.1,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 133,
+  "object": "apple",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 3.3,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 133,
+  "object": "orange",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 4.7,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 133,
+  "object": "banana",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 2.6,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 133,
+  "object": "blue_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 6.7,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 133,
+  "object": "green_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 133,
+  "object": "purple_block",
+  "pick": false,
+  "code": "COLLISION",
+  "tilt_deg": 0.0
+ },
+ {
+  "seed": 134,
+  "object": "apple",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 8.6,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 134,
+  "object": "orange",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 134,
+  "object": "banana",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 5.7,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 134,
+  "object": "blue_block",
+  "pick": false,
+  "code": "COLLISION",
+  "tilt_deg": 0.6
+ },
+ {
+  "seed": 134,
+  "object": "green_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 8.4,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 134,
+  "object": "purple_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 135,
+  "object": "apple",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 2.4,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 135,
+  "object": "orange",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 2.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 135,
+  "object": "banana",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 7.4,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 135,
+  "object": "blue_block",
+  "pick": true,
+  "code": null,
+  "tilt_deg": 0.0,
+  "place": true,
+  "place_code": null
+ },
+ {
+  "seed": 135,
+  "object": "green_block",
+  "pick": false,
+  "code": "COLLISION",
+  "tilt_deg": 8.2
+ },
+ {
+  "seed": 135,
+  "object": "purple_block",
+  "pick": false,
+  "code": "COLLISION",
+  "tilt_deg": 9.2
+ }
+]

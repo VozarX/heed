@@ -223,3 +223,36 @@ New: `smartarm/perception/discovery.py` (`TableDiscovery`, `Candidate`, RANSAC `
 `tests/test_discovery.py` (14 tests). Result on 30 layouts: recall 180/180, 0 false positives, also with 2 and 4 mm depth noise
 (details in `docs/perception_v2_plan.md`). The name-first `OpenVocabDetector` stays for now (it becomes the namer's backend in 1.7.4);
 its relative-assignment rewrite was not validated on real weights before the plan changed.
+
+## 1.7.3 generic grasps (Dec 17)
+
+`GenericLocator` / `estimate_from_candidate` in `smartarm/perception/locator.py`, `kind="generic"` in `ClassicalSkills._candidate_directions`,
+`FailureCode.TOO_WIDE`, `grasp_trials.py --locator {truth,kind,generic}` and `--depth-noise-mm`. Held 194/196 vs 195/196 from ground truth
+(`results/phase1_generic36.json`). Details in `docs/perception_v2_plan.md`.
+
+## 1.7.2 SAM2 refinement (Dec 17)
+
+`SamRefiner` (`perception/refine.py`), `TableDiscovery(refiner=)`, `SimPromptSegmenter`, `HFBackend.segment_points`, `perception_eval --refine {none,oracle,sam}`,
+`tests/test_refine.py`. Verified with the stand-in backend only; real SAM2 run pending on the laptop (see `docs/perception_v2_plan.md`).
+
+## 1.7.4 naming (Dec 17)
+
+`perception/naming.py` (`CandidateNamer`, `LabelSet`, `ColourBackend`, `tidy_goal`), `GenericLocator.locate_all()`, `HFBackend.score_crops`, `naming:` in the
+config, `perception_eval --detector names --namer {owl,colour}`, `tests/test_naming.py`. Real OWLv2 run pending on the laptop (see `docs/perception_v2_plan.md`).
+
+## 1.7.5 notes
+- Lift verification by re-scan from the home pose: 0 false accepts, 1 false reject in 67 grasps; place 65/65 after carrying via home.
+- Retry changes the jaw direction (skips tried azimuths); it does not re-send identical args.
+- Touching blocks are pushed across the pair, tilted 20 deg, not along the line (no paddle room there). 20/26 separated in sim; remaining failures are wall/reach geometry.
+- Refiner needs the `min_cover` rule: IoU alone accepted half a pair.
+- Self-labels accumulate in `output/self_labels` for later detector fine-tuning.
+- Real SAM2: its best mask for one point is the whole touching pair; the single block is an alternative (multimask index 1). Probes use the part-sized alternative. Real run: flagged 10/10, separated 7/10, both picked 7/10.
+
+## Novel-object suite notes
+- 11 novel objects (tiers B-E) from primitives; cloth is a rigid plate, not simulated cloth. The free spawn area holds only ~4 objects of this size, so a layout is 1 seen + 2 novel + 1 cloth/distractor.
+- Dev baseline (seeds 200-229): discovery 120/120; table clear 14/30 with primitives, 8/30 with the YCB meshes and real-sized objects (card 0/9, can placed outside, snack box slips). Evaluation seeds 1000+ stay untouched.
+
+## 1.8 (in progress)
+`python scripts/run_tidy.py --perception --episodes 12 --first-seed 400` runs the hero task with no ground truth in pick/place/state (oracle namer).
+Real models on the laptop: `python3 -m scripts.run_tidy --perception --namer owl --refine sam --episodes 12 --first-seed 400`.
+Known gaps: nudge uses ground truth; an object that rolls off the table after placement can be missed (2 of ~36 episodes).

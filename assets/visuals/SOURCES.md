@@ -15,3 +15,17 @@ All meshes are from the **Yale-CMU-Berkeley (YCB) Object and Model Set**, licens
 | banana | 011_banana | github.com/eleramp/pybullet-object-models (`YcbBanana/textured_simple_reoriented.obj`) | rotated, scaled to 98 mm, texture 1024 px |
 | apple | 013_apple | huggingface.co/datasets/ll4ma-lab/ycb-fixed-meshes (`013_apple/google_16k`), via `scripts/fetch_ycb.py` | rotated, scaled to 45 mm average side, texture 1024 px |
 | orange | 017_orange | same, `017_orange/google_16k` | rotated, scaled to 50 mm average side, texture 1024 px |
+
+## Novel-object suite (YCB, CC BY 4.0, same attribution as above)
+
+Fetched with `scripts/fetch_novel_meshes.py`, converted with `scripts/prepare_novel_assets.py` (z-up kept, turned about z, scaled down to what the gripper can hold, texture 1024 px). Look-only: physics stays the simple shapes in `configs/novel_objects.yaml`.
+
+| asset | YCB object | obtained from | scale |
+|---|---|---|---|
+| mug | 025_mug | huggingface.co/datasets/ll4ma-lab/ycb-fixed-meshes (`025_mug/google_16k`) | 0.69 (to 56 mm tall) |
+| can | 005_tomato_soup_can-1 | same | 0.69 (to 70 mm tall) |
+| marker | 040_large_marker | same | 0.83 (to 100 mm long) |
+| lemon | 014_lemon | same | 0.69 (to 40 mm average side) |
+| snack_box | 008_pudding_box | same | 0.58 (to 70 mm long) |
+
+No scan is used for card, notepad, cloth, phone, keys, wallet: the dataset's `039_key` only has a tsdf folder, no mesh.

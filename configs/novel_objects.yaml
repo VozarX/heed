@@ -1,0 +1,52 @@
+# Novel-object suite (checklist 1.7.5 follow-up). Objects the pipeline was never tuned on, built from simple parts because the cloud
+# workspace cannot download scanned meshes (YCB / Google Scanned Objects can replace them later: same fields plus `visual:`).
+# Tiers: A = the six seen objects (configs/default.yaml), B = novel rigid, C = flat, D = cloth stand-in (perception only),
+# E = do-not-touch distractors. `goal: null` = leave it alone. `origin` of every compound is the centre of its main part;
+# `rest_z` is that origin's height when the object lies on the table (tests/test_novel.py checks it by letting each object settle).
+tiers:
+  B: novel rigid objects the tidy task should move
+  C: flat objects (a few mm tall; below the 6 mm depth threshold, found by the RGB cue)
+  D: cloth stand-in, perception only (a rigid thin L-shaped plate; MuJoCo flex cloth is not built)
+  E: do-not-touch distractors (phone, keys, wallet)
+
+objects:
+  # ---- B: novel rigid -------------------------------------------------------------------------------------------
+  - {name: mug, tier: B, kind: compound, size: [0.0485, 0.032, 0.028], rest_z: 0.028, mass: 0.12, rgba: [0.10, 0.55, 0.60, 1], goal: bin,
+     visual: {mesh: assets/visuals/mug/mesh.obj, texture: assets/visuals/mug/texture.png},
+     parts: [{shape: cylinder, size: [0.032, 0.028], pos: [0, 0, 0], mass_share: 4},
+             {shape: box, size: [0.0095, 0.005, 0.016], pos: [0.039, 0, 0], mass_share: 1}]}
+  - {name: can, tier: B, kind: compound, size: [0.0233, 0.0233, 0.035], rest_z: 0.035, mass: 0.08, rgba: [0.70, 0.70, 0.75, 1], goal: bin,
+     visual: {mesh: assets/visuals/can/mesh.obj, texture: assets/visuals/can/texture.png},
+     parts: [{shape: cylinder, size: [0.0233, 0.035], pos: [0, 0, 0]}]}
+  - {name: marker, tier: B, kind: compound, size: [0.05, 0.008, 0.008], rest_z: 0.008, mass: 0.02, rgba: [0.10, 0.10, 0.12, 1], goal: bin,
+     visual: {mesh: assets/visuals/marker/mesh.obj, texture: assets/visuals/marker/texture.png},
+     parts: [{shape: capsule, size: [0.0078, 0.0422], pos: [0, 0, 0], euler_deg: [0, 90, 0]}]}
+  - {name: snack_box, tier: B, kind: box, size: [0.035, 0.0285, 0.0113], mass: 0.05, rgba: [0.90, 0.75, 0.20, 1], goal: bin,
+     visual: {mesh: assets/visuals/snack_box/mesh.obj, texture: assets/visuals/snack_box/texture.png}}
+  - {name: lemon, tier: B, kind: sphere, size: [0.0195], mass: 0.05, rgba: [0.95, 0.90, 0.15, 1], goal: bowl,
+     visual: {mesh: assets/visuals/lemon/mesh.obj, texture: assets/visuals/lemon/texture.png}}
+  # ---- C: flat ----------------------------------------------------------------------------------------------------
+  - {name: card, tier: C, kind: box, size: [0.043, 0.027, 0.0015], mass: 0.005, rgba: [0.85, 0.85, 0.92, 1], goal: bin}
+  - {name: notepad, tier: C, kind: box, size: [0.038, 0.038, 0.005], mass: 0.03, rgba: [1.00, 0.95, 0.40, 1], goal: bin}
+  # ---- D: cloth stand-in (perception only) -------------------------------------------------------------------------
+  - {name: cloth, tier: D, kind: compound, size: [0.04, 0.04, 0.001], rest_z: 0.001, mass: 0.01, rgba: [0.30, 0.50, 0.80, 1], goal: bin,
+     parts: [{shape: box, size: [0.04, 0.02, 0.001], pos: [0, -0.015, 0]}, {shape: box, size: [0.02, 0.02, 0.001], pos: [0.02, 0.025, 0]}]}
+  # ---- E: do-not-touch ---------------------------------------------------------------------------------------------
+  - {name: phone, tier: E, kind: box, size: [0.025, 0.05, 0.004], mass: 0.12, rgba: [0.08, 0.08, 0.10, 1], goal: null}
+  - {name: keys, tier: E, kind: compound, size: [0.04, 0.012, 0.0015], rest_z: 0.0015, mass: 0.03, rgba: [0.78, 0.78, 0.80, 1], goal: null,
+     parts: [{shape: cylinder, size: [0.012, 0.0015], pos: [-0.028, 0, 0]}, {shape: box, size: [0.01, 0.007, 0.0015], pos: [-0.006, 0, 0]},
+             {shape: box, size: [0.022, 0.0045, 0.0015], pos: [0.018, 0, 0]}]}
+  - {name: wallet, tier: E, kind: box, size: [0.045, 0.035, 0.008], mass: 0.08, rgba: [0.40, 0.25, 0.12, 1], goal: null}
+
+naming:
+  object_category: {mug: trash, can: trash, marker: trash, snack_box: block, lemon: fruit, card: paper, notepad: paper, cloth: cloth}
+  # Text queries for the namer where "a photo of a <name>" is ambiguous or too vague (tuned on the development seeds 200-499 only)
+  prompts:
+    can: "a photo of a tin can"
+    card: "a photo of a credit card"
+    notepad: "a photo of a pad of sticky notes"
+    cloth: "a photo of a piece of cloth"
+    snack_box: "a photo of a pudding box"
+    phone: "a photo of a smartphone"
+    keys: "a photo of a set of keys"
+    wallet: "a photo of a leather wallet"

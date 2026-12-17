@@ -121,10 +121,12 @@ class HFBackend:
         from transformers import Owlv2ForObjectDetection, Owlv2Processor, Sam2Model, Sam2Processor
 
         self.torch, self.device = torch, device
-        self.owl_proc = Owlv2Processor.from_pretrained(owl)
-        self.owl = Owlv2ForObjectDetection.from_pretrained(owl).to(device).eval()
-        self.sam_proc = Sam2Processor.from_pretrained(sam)
-        self.sam = Sam2Model.from_pretrained(sam).to(device).eval()
+        if owl:                      # owl=None loads SAM2 only (the 1.7.2 refiner does not need the detector)
+            self.owl_proc = Owlv2Processor.from_pretrained(owl)
+            self.owl = Owlv2ForObjectDetection.from_pretrained(owl).to(device).eval()
+        if sam:                      # sam=None loads OWLv2 only (the namer does not need SAM)
+            self.sam_proc = Sam2Processor.from_pretrained(sam)
+            self.sam = Sam2Model.from_pretrained(sam).to(device).eval()
 
     def candidates(self, rgb, queries, top_k: int = 100):
         from PIL import Image
@@ -141,6 +143,58 @@ class HFBackend:
         cxcywh = out.pred_boxes[0].float().cpu().numpy()[top] * s          # normalised to the padded square
         boxes = [(float(cx - bw / 2), float(cy - bh / 2), float(cx + bw / 2), float(cy + bh / 2)) for cx, cy, bw, bh in cxcywh]
         return boxes, obj[top], out.logits[0].float().cpu().numpy()[top]
+
+    def score_crops(self, crops, queries, top_boxes: int = 10):
+        """Logits (n_crops, n_queries) for the namer: each crop (background already greyed) is padded to a square and run through
+        OWLv2 with all the label texts; per text, the best logit among the crop's most object-like boxes."""
+        from PIL import Image
+
+        imgs = []
+        for c in crops:
+            h, w = c.shape[:2]
+            side = max(h, w)
+            sq = np.full((side, side, 3), 128, np.uint8)
+            sq[:h, :w] = c
+            imgs.append(Image.fromarray(sq))
+        inputs = self.owl_proc(text=[queries] * len(imgs), images=imgs, return_tensors="pt").to(self.device)
+        with self.torch.no_grad():
+            out = self.owl(**inputs)
+        obj = out.objectness_logits.float().cpu().numpy().reshape(len(imgs), -1)
+        logits = out.logits.float().cpu().numpy()                                  # (crops, boxes, queries)
+        res = np.zeros((len(imgs), len(queries)))
+        for i in range(len(imgs)):
+            top = np.argsort(-obj[i])[:top_boxes]
+            res[i] = logits[i][top].max(axis=0)
+        return res
+
+    def segment_points(self, rgb, points, boxes=None):
+        """One mask per object from one positive (x, y) pixel each, plus an optional (x0, y0, x1, y1) box each."""
+        from PIL import Image
+
+        kw = dict(input_points=[[[[float(x), float(y)]] for x, y in points]], input_labels=[[[1] for _ in points]])
+        if boxes is not None:
+            kw["input_boxes"] = [[[float(v) for v in b] for b in boxes]]
+        inputs = self.sam_proc(images=Image.fromarray(rgb), return_tensors="pt", **kw).to(self.device)
+        with self.torch.no_grad():
+            out = self.sam(**inputs, multimask_output=False)
+        m = self.sam_proc.post_process_masks(out.pred_masks.cpu(), inputs["original_sizes"])[0]
+        m = np.asarray(m).reshape(-1, *np.asarray(m).shape[-2:])
+        return [m[i] > 0 for i in range(len(points))]
+
+    def segment_options(self, rgb, points):
+        """For each (x, y) point: (masks [3,H,W], scores [3]), SAM's alternatives from whole scene to small part."""
+        from PIL import Image
+
+        out = []
+        img = Image.fromarray(rgb)
+        for x, y in points:
+            inputs = self.sam_proc(images=img, input_points=[[[[float(x), float(y)]]]], input_labels=[[[1]]], return_tensors="pt").to(self.device)
+            with self.torch.no_grad():
+                res = self.sam(**inputs, multimask_output=True)
+            m = self.sam_proc.post_process_masks(res.pred_masks.cpu(), inputs["original_sizes"])[0]
+            m = np.asarray(m).reshape(-1, *np.asarray(m).shape[-2:]) > 0
+            out.append((m, res.iou_scores.cpu().numpy().reshape(-1)))
+        return out
 
     def segment(self, rgb, boxes):
         from PIL import Image

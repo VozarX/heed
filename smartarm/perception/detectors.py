@@ -33,3 +33,20 @@ class SimSegmentationDetector:
             m = masks[n]
             out[n] = m if m.sum() >= self.min_pixels else None
         return out
+
+
+class SimPromptSegmenter:
+    """Stand-in for SAM2 in tests and offline runs: a point prompt returns the simulator's mask of the object under that pixel
+    (an oracle that is right when SAM would be). `grow` dilates every mask by that many pixels, to imitate a loose SAM."""
+
+    def __init__(self, world, camera: str = "overhead", grow: int = 0):
+        self.world, self.camera, self.grow = world, camera, grow
+
+    def segment_points(self, rgb, points, boxes=None):
+        from scipy import ndimage
+        masks = list(self.world.render_masks(self.camera).values())
+        out = []
+        for x, y in points:
+            m = next((m for m in masks if m[int(y), int(x)]), np.zeros(rgb.shape[:2], bool))
+            out.append(ndimage.binary_dilation(m, iterations=self.grow) if self.grow and m.any() else m)
+        return out

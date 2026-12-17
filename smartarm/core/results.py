@@ -23,6 +23,7 @@ class FailureCode(str, Enum):
     PLACED_OUTSIDE = "PLACED_OUTSIDE"  # released, but the object is not in the container
     COLLISION = "COLLISION"
     TIMEOUT = "TIMEOUT"
+    TOO_WIDE = "TOO_WIDE"              # narrowest side is wider than the jaws open
     OBJECT_MOVED = "OBJECT_MOVED"      # something moved that the plan did not expect
     ERROR = "ERROR"                    # a bug or exception inside a skill
 

@@ -37,6 +37,10 @@ class Candidate:
     ambiguous: bool = False              # depth and SAM disagree (1.7.2)
     label: str | None = None             # filled in by the namer (1.7.4)
     label_score: float = 0.0
+    destination: str | None = None       # where the namer says it goes (container name); None = leave it alone
+    touch: bool = True                   # False for the do-not-touch list (1.7.4)
+    shares: dict | None = None           # the namer's share per label, for debugging
+    parts: list | None = None            # when ambiguous because two objects touch: world xy of each (1.7.2 split probes)
 
 
 def world_points(frame: CameraFrame, cam_pos: np.ndarray, cam_rot: np.ndarray) -> np.ndarray:
@@ -82,7 +86,7 @@ def fit_plane(points: np.ndarray, iters: int = 300, tol: float = 0.002, max_poin
 class TableDiscovery:
     def __init__(self, fixtures: FixtureRegistry, cam_pos: np.ndarray, cam_rot: np.ndarray, reference_rgb: np.ndarray | None = None,
                  min_height: float = 0.006, min_area_px: int = 40, rgb_threshold: float = 40.0, rgb_min_area_px: int = 120,
-                 rgb_exclude_px: int = 8):
+                 rgb_exclude_px: int = 8, refiner=None):
         """min_height: how far above the table plane a point must be (about 3x the 2 mm depth noise we test with).
         min_area_px: smaller clusters are noise (at 0.5 m one pixel is about 1.2 mm, 40 px is about 0.6 cm^2).
         reference_rgb: image of the empty table for the colour cue; rgb_threshold: colour distance (0-441) that counts as changed;
@@ -91,15 +95,17 @@ class TableDiscovery:
         self.min_height, self.min_area_px = min_height, min_area_px
         self.rgb_threshold, self.rgb_min_area_px, self.rgb_exclude_px = rgb_threshold, rgb_min_area_px, rgb_exclude_px
         self.plane: tuple[np.ndarray, float] | None = None
+        self.refiner = refiner       # e.g. SamRefiner (1.7.2): called as refiner(frame, cands, self, P, height) after clustering
 
     @classmethod
-    def from_world(cls, world, camera: str = "overhead", **kw) -> "TableDiscovery":
+    def from_world(cls, world, camera: str = "overhead", use_reference: bool = True, **kw) -> "TableDiscovery":
         """Fixtures from the world's containers and arm; the camera calibration and the empty-table reference from the sim.
-        Call again after the containers move (the reference image shows them)."""
+        Call again after the containers move (the reference image shows them). use_reference=False: depth only, no empty-table image
+        (a real table has none; flat items under 6 mm are then missed)."""
         fx = FixtureRegistry.from_world(world, camera=camera)
         fx.arm_mask_fn = lambda: world.render_arm_mask(camera)
         pos, rot = world.camera_pose(camera)
-        return cls(fx, pos, rot, reference_rgb=world.render_without_objects(camera).rgb, **kw)
+        return cls(fx, pos, rot, reference_rgb=world.render_without_objects(camera).rgb if use_reference else None, **kw)
 
     def __call__(self, frame: CameraFrame) -> list[Candidate]:
         P = world_points(frame, self.cam_pos, self.cam_rot)
@@ -117,9 +123,23 @@ class TableDiscovery:
             near = ndimage.binary_dilation(depth_mask, iterations=self.rgb_exclude_px)
             rgb_mask = ndimage.binary_opening((diff > self.rgb_threshold) & ~ignore & ~near & (height < self.min_height), structure=_EIGHT)
             cands += self._clusters(rgb_mask, P, frame, self.rgb_min_area_px, {"rgb"})
+        if self.refiner is not None:
+            cands = self.refiner(frame, cands, self, P, height)
         for i, c in enumerate(cands):
             c.id = f"c{i}"
         return cands
+
+    def _candidate(self, m: np.ndarray, P: np.ndarray, sources: set) -> Candidate:
+        pts = P[m]
+        xy = pts[:, :2]
+        yaw = axis_yaw(xy) if len(xy) > 2 else 0.0
+        u = np.array([math.cos(yaw), math.sin(yaw)])
+        along, across = xy @ u, xy @ np.array([-u[1], u[0]])
+        return Candidate(
+            id="", mask=m, points=pts, centroid=pts.mean(axis=0), top_z=float(np.percentile(pts[:, 2], 95)),
+            yaw=yaw % math.pi, length=float(along.max() - along.min()), width=float(across.max() - across.min()),
+            sources=set(sources),
+        )
 
     def _clusters(self, mask: np.ndarray, P: np.ndarray, frame: CameraFrame, min_area: int, sources: set) -> list[Candidate]:
         labels, n = ndimage.label(mask, structure=_EIGHT)
@@ -128,14 +148,5 @@ class TableDiscovery:
             m = labels == k
             if m.sum() < min_area:
                 continue
-            pts = P[m]
-            xy = pts[:, :2]
-            yaw = axis_yaw(xy) if len(xy) > 2 else 0.0
-            u = np.array([math.cos(yaw), math.sin(yaw)])
-            along, across = xy @ u, xy @ np.array([-u[1], u[0]])
-            out.append(Candidate(
-                id="", mask=m, points=pts, centroid=pts.mean(axis=0), top_z=float(np.percentile(pts[:, 2], 95)),
-                yaw=yaw % math.pi, length=float(along.max() - along.min()), width=float(across.max() - across.min()),
-                sources=set(sources),
-            ))
+            out.append(self._candidate(m, P, sources))
         return sorted(out, key=lambda c: -c.mask.sum())

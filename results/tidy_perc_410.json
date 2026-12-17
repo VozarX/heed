@@ -1,0 +1,83 @@
+[
+ {
+  "seed": 410,
+  "success": true,
+  "placed": 6,
+  "steps": 12,
+  "failed_steps": 0,
+  "replans": 0,
+  "unmet": [],
+  "sim_seconds": 122.4,
+  "nudges": 0,
+  "nudges_ok": 0,
+  "truth_success": true,
+  "agree": true,
+  "truth_reads": 0,
+  "failures": []
+ },
+ {
+  "seed": 411,
+  "success": true,
+  "placed": 6,
+  "steps": 12,
+  "failed_steps": 0,
+  "replans": 0,
+  "unmet": [],
+  "sim_seconds": 121.4,
+  "nudges": 0,
+  "nudges_ok": 0,
+  "truth_success": true,
+  "agree": true,
+  "truth_reads": 0,
+  "failures": []
+ },
+ {
+  "seed": 412,
+  "success": false,
+  "placed": 6,
+  "steps": 26,
+  "failed_steps": 9,
+  "replans": 0,
+  "unmet": [
+   "inside(banana, bowl)"
+  ],
+  "sim_seconds": 139.6,
+  "nudges": 3,
+  "nudges_ok": 0,
+  "truth_success": true,
+  "agree": false,
+  "truth_reads": 495,
+  "failures": [
+   "pick(banana): failed GRASP_MISSED. in_gripper(banana)=false (1.00). banana was not lifted (roll error 0 deg, re-scan: still on the table)",
+   "pick(banana): failed IK_UNREACHABLE. banana: unreachable",
+   "place(bowl): failed PLACED_OUTSIDE. inside(banana, bowl)=false (1.00). banana landed outside the bowl",
+   "pick(banana): failed COLLISION. banana: blocked by bowl_wall_0, bowl_wall_12",
+   "nudge(banana): failed COLLISION. cannot nudge banana: bowl_wall_11 behind it; bowl_wall_12 behind it",
+   "pick(banana): failed COLLISION. banana: blocked by bowl_wall_0, bowl_wall_12",
+   "nudge(banana): failed COLLISION. cannot nudge banana: bowl_wall_11 behind it; bowl_wall_12 behind it",
+   "pick(banana): failed COLLISION. banana: blocked by bowl_wall_0, bowl_wall_12",
+   "nudge(banana): failed COLLISION. cannot nudge banana: bowl_wall_11 behind it; bowl_wall_12 behind it"
+  ]
+ },
+ {
+  "seed": 413,
+  "success": false,
+  "placed": 5,
+  "steps": 14,
+  "failed_steps": 2,
+  "replans": 0,
+  "unmet": [
+   "inside(purple_block, bin)"
+  ],
+  "sim_seconds": 115.0,
+  "nudges": 0,
+  "nudges_ok": 0,
+  "truth_success": false,
+  "agree": true,
+  "truth_reads": 495,
+  "failures": [
+   "pick(purple_block): failed GRASP_MISSED. in_gripper(purple_block)=false (1.00). purple_block was not lifted (roll error 0 deg, re-scan: still on the table)",
+   "pick(purple_block): failed IK_UNREACHABLE. purple_block: unreachable"
+  ]
+ }
+]

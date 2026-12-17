@@ -71,3 +71,11 @@ sim:
       fovy: 75
       pos: [0.0, -0.04, -0.03]  # in the gripper body frame (tuned visually)
       euler_deg: [0, 0, 0]
+
+# Naming (1.7.4): what a label decides. Known objects go to their own `goal`; categories and `unknown` go where listed here.
+naming:
+  min_share: 0.3                 # a label needs this share of the candidate's softmax over all labels, else the candidate is `unknown`
+  unknown_goal: bin
+  categories: {fruit: bowl, block: bin, paper: bin, cloth: bin, trash: bin}
+  do_not_touch: [phone, keys, wallet]      # recognised, never picked
+  object_category: {apple: fruit, orange: fruit, banana: fruit, blue_block: block, green_block: block, purple_block: block}

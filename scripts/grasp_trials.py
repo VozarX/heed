@@ -17,7 +17,7 @@ import time
 from collections import defaultdict
 
 from smartarm.hardware.sim_arm import SimArm
-from smartarm.perception import PerceptionLocator
+from smartarm.perception import GenericLocator, PerceptionLocator, SelfLabelLog
 from smartarm.skills import ClassicalSkills
 from smartarm.stats import wilson
 
@@ -28,19 +28,33 @@ def main() -> None:
     ap.add_argument("--first-seed", type=int, default=100, help="seeds 0-99 are for development; trials start at 100")
     ap.add_argument("--place", action="store_true", help="after a successful pick, place into the goal container")
     ap.add_argument("--perception", action="store_true", help="plan from the overhead RGB-D camera (perfect masks) instead of ground truth")
+    ap.add_argument("--locator", choices=["truth", "kind", "generic"], default=None,
+                    help="where the plan's target comes from: truth (ground truth), kind (depth + shape named by the config), "
+                         "generic (depth only, no kind or size; 1.7.3). --perception means --locator kind")
+    ap.add_argument("--verify", choices=["truth", "scan"], default="truth",
+                    help="how a lift is judged: truth (ground-truth pose) or scan (carry it to the home pose and look again; 1.7.5)")
+    ap.add_argument("--self-labels", default="", help="directory for the self-labelled mask + RGB-D crops of every verified lift")
+    ap.add_argument("--depth-noise-mm", type=float, default=0.0)
     ap.add_argument("--json", default="", help="write per-trial results to this file")
     args = ap.parse_args()
 
     rows, t0 = [], time.time()
     with SimArm() as arm:
-        sk = ClassicalSkills(arm, plan_locate=PerceptionLocator(arm.world) if args.perception else None)
+        mode = args.locator or ("kind" if args.perception else "truth")
+        noise = args.depth_noise_mm / 1000
+        plan = {"truth": None, "kind": PerceptionLocator(arm.world, depth_noise=noise) if mode == "kind" else None,
+                "generic": GenericLocator(arm.world, depth_noise=noise) if mode == "generic" else None}[mode]
+        scanner = (plan if isinstance(plan, GenericLocator) else GenericLocator(arm.world, depth_noise=noise)) if args.verify == "scan" else None
+        log = SelfLabelLog(args.self_labels) if args.self_labels else None
+        sk = ClassicalSkills(arm, plan_locate=plan, scanner=scanner, label_log=log)
         for seed in range(args.first_seed, args.first_seed + args.layouts):
             for name in list(arm.world.reset(seed)):
                 arm.world.reset(seed)
                 sk.recover({})
+                sk.last_verdict = {}
                 r = sk.pick({"object": name})
                 row = {"seed": seed, "object": name, "pick": r.succeeded, "code": r.failure_code.value if r.failure_code else None,
-                       "tilt_deg": round(sk.last_tilt, 1)}
+                       "tilt_deg": round(sk.last_tilt, 1), **{f"verdict_{k}": v for k, v in sk.last_verdict.items()}}
                 if args.place and r.succeeded:
                     goal = arm.world.object_cfg[name]["goal"]
                     p = sk.place({"container": goal})
@@ -73,6 +87,12 @@ def main() -> None:
     if args.place:
         n = sum(r["pick"] for r in rows); kp = sum(bool(r.get("place")) for r in rows); lo, hi = wilson(kp, n)
         print(f"place given a held object: {kp}/{n} {kp/max(n,1):.1%}  [{lo:.0%}, {hi:.0%}]")
+    if args.verify == "scan":
+        v = [r for r in rows if "verdict_held" in r]
+        both, fa, fr = (sum(r["verdict_held"] and r["verdict_truth"] for r in v), sum(r["verdict_held"] and not r["verdict_truth"] for r in v),
+                        sum((not r["verdict_held"]) and r["verdict_truth"] for r in v))
+        print(f"re-scan verdict vs ground truth over {len(v)} attempted grasps: agree held {both}, agree not held {len(v)-both-fa-fr}, "
+              f"false accept (scan says held, truth says not) {fa}, false reject {fr}")
     if args.json:
         with open(args.json, "w") as f:
             json.dump(rows, f, indent=1)
