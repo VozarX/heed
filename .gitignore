@@ -9,3 +9,4 @@ output/*
 # raw downloads of scanned meshes (re-fetchable); converted assets in assets/visuals ARE committed
 assets/_raw/
 assets/_hf/
+datasets/

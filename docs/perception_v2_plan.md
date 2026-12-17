@@ -386,3 +386,9 @@ Result (oracle namer, no flat items, seeds 404-461, ~36 episodes): most episodes
 (seeds 442, 455), both the same case: an apple rolled off the table after being placed. Pile mass cannot tell a missing apple from objects hiding
 each other (0.61 vs 0.62 of the placed area), so the 60 % rule accepts it. Open: a per-object check (namer on the container crop) or a height cue.
 `nudge` still reads true poses (about 1 episode in 10): counted in `truth_reads`. Not yet run: real OWLv2/SAM2 hero test, evaluation seeds 1000+.
+
+### 1.8 real-model hero run (OWLv2 + SAM2-tiny, depth-only discovery, camera-judged goal)
+Seeds 400-406 (laptop CPU, about 8 min per episode) and 407-411 (Colab GPU, 479 s for 5 episodes): 12/12 fully tidied, perception and
+simulator agree on 12/12, 0 ground-truth reads by pick/place, every episode 12 steps with no failed step. 95 % CI for 12/12: about 76-100 %.
+Seeds 400+ are not the evaluation set (1000+), so tuning on them is allowed but this is still a small sample; the sim oracle-namer runs
+(about 36 episodes) found the two failure types above (apple rolled off after placing; both missed by the camera).

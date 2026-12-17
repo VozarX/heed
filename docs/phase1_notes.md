@@ -252,7 +252,18 @@ config, `perception_eval --detector names --namer {owl,colour}`, `tests/test_nam
 - 11 novel objects (tiers B-E) from primitives; cloth is a rigid plate, not simulated cloth. The free spawn area holds only ~4 objects of this size, so a layout is 1 seen + 2 novel + 1 cloth/distractor.
 - Dev baseline (seeds 200-229): discovery 120/120; table clear 14/30 with primitives, 8/30 with the YCB meshes and real-sized objects (card 0/9, can placed outside, snack box slips). Evaluation seeds 1000+ stay untouched.
 
-## 1.8 (in progress)
+## 1.8 (done for the hero task; real models 12/12 on seeds 400-411)
 `python scripts/run_tidy.py --perception --episodes 12 --first-seed 400` runs the hero task with no ground truth in pick/place/state (oracle namer).
 Real models on the laptop: `python3 -m scripts.run_tidy --perception --namer owl --refine sam --episodes 12 --first-seed 400`.
 Known gaps: nudge uses ground truth; an object that rolls off the table after placement can be missed (2 of ~36 episodes).
+
+## 1.9 Demo recorder (done; first dataset recorded)
+`smartarm/recorder.py` (`DemoRecorder`, `load_episode`), `scripts/record_demos.py`, `tests/test_recorder.py`. Writes a LeRobot v2.1-layout dataset:
+`meta/{info.json,episodes.jsonl,tasks.jsonl}`, `data/chunk-000/episode_NNNNNN.parquet` (observation.state = 6 joint positions, action = the 6 position
+targets in force, timestamp, frame_index, episode_index, index, task_index) and `videos/chunk-000/observation.images.<cam>/episode_NNNNNN.mp4` (h264).
+Sampling is every 1/fps of simulated time (default 10 fps) by replacing the arm's `wait` while an episode is open. Skill segments (skill, args, first/last frame,
+success, failure code) go into `episodes.jsonl` for per-skill cutting in Phase 3. Failed episodes are dropped unless `--keep-failures`; seeds 2000+ so no overlap with dev/tuning/eval.
+Software rendering costs about 0.1 s per frame per camera, so a full tidy episode (about 60-100 sim-s) takes minutes: `pip install -e .[record]` then
+`python -m scripts.record_demos --out datasets/hero_gt --episodes 3`. Not yet checked: loading the result with the `lerobot` package itself.
+
+First dataset (laptop, seeds 2000-2002, 573 s): 3/3 episodes saved, 897/876/901 frames (about 90 s each at 10 fps, 2674 frames total), 12 skill segments each (6 pick + 6 place, all successful), 4.8 MB with overhead and wrist video. Read back with `load_episode`; not yet loaded with the `lerobot` package itself.
