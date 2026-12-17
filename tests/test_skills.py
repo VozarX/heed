@@ -87,17 +87,17 @@ def test_pads_are_what_touches_objects(rig):
 
 
 def test_nudge_frees_a_blocked_block(rig):
-    """Seed 105: the purple block is too close to a neighbour to grasp; one nudge makes it pickable."""
-    arm, sk = fresh(rig, 105)
-    first = sk.pick({"object": "purple_block"})
+    """Seed 129 (layouts changed when the banana became a capsule chain; was seed 105): the green block is too close to a neighbour to grasp; one nudge makes it pickable."""
+    arm, sk = fresh(rig, 129)
+    first = sk.pick({"object": "green_block"})
     assert first.failure_code is FailureCode.COLLISION, first.to_text()
     sk.recover({})
-    n = sk.nudge({"object": "purple_block"})
+    n = sk.nudge({"object": "green_block"})
     assert n.succeeded, n.to_text()
     moved = np.linalg.norm(np.array(n.pose_after[:2]) - np.array(n.pose_before[:2]))
     assert 0.015 < moved < 0.12
     sk.recover({})
-    assert sk.pick({"object": "purple_block"}).succeeded
+    assert sk.pick({"object": "green_block"}).succeeded
 
 
 def test_nudge_reports_when_no_push_helps(rig):

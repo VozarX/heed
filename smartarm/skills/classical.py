@@ -20,6 +20,7 @@ class ClassicalSkills:
         self,
         arm,
         locate=None,
+        plan_locate=None,            # where the target is for planning (perception); checks after the move use `locate`
         hover: float = 0.07,         # fingertip height above the grasp point before descending (m)
         max_tilt_deg: float = 40.0,  # refuse grasps that need the gripper tilted more than this
         step: float = 0.01,          # spacing of IK waypoints on straight tip paths (m)
@@ -30,6 +31,10 @@ class ClassicalSkills:
         self.world = arm.world
         self.kin = ArmKinematics(arm.world.model)
         self.locate = locate or GroundTruthLocator(arm.world)
+        # Perception (1.7) supplies the target pose for planning. Everything that checks the outcome, and the clearance
+        # test against neighbours, still reads ground truth until 1.8 replaces those too (the overhead camera cannot
+        # see an object that is in the gripper, so verification needs the wrist camera).
+        self._plan_locate = plan_locate
         self.hover, self.max_tilt, self.step, self.grasp_margin = hover, max_tilt_deg, step, grasp_margin
         self.grasp_drop = grasp_drop
         self.home = np.array(arm.cfg["arm"]["home"], float)
@@ -39,6 +44,10 @@ class ClassicalSkills:
         self.jaw_clearance = self._measure_jaw_clearance()
         self._scratch = mujoco.MjData(arm.world.model)
         self.plan_failure = ""
+
+    def plan_locate(self, name: str):
+        """Target pose for planning: perception if one was given, else the same source as `locate`."""
+        return (self._plan_locate or self.locate)(name)
 
     # ---- geometry ---------------------------------------------------------------------
     def _measure_jaw_clearance(self) -> float:
@@ -190,7 +199,7 @@ class ClassicalSkills:
     def pick(self, args: dict) -> SkillResult:
         name = args["object"]
         arm, t0 = self.arm, self.world.data.time
-        est = self.locate(name)
+        est = self.plan_locate(name)
         if est is None:
             return SkillResult.fail("pick", args, FailureCode.NOT_DETECTED, pre={f"visible({name})": (False, 1.0)})
         pre = {f"visible({name})": (True, 1.0)}
@@ -319,7 +328,7 @@ class ClassicalSkills:
         """
         name = args["object"]
         arm, t0 = self.arm, self.world.data.time
-        est = self.locate(name)
+        est = self.plan_locate(name)
         if est is None:
             return SkillResult.fail("nudge", args, FailureCode.NOT_DETECTED)
         p = est.position[:2].copy()

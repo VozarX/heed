@@ -127,3 +127,99 @@ What the numbers say:
 - **S6 fails on picking out of a container.** 128 COLLISION steps: the pads hit the bowl or bin wall. No destructive
   moves and no redundant pick-ups: the Executive leaves finished objects alone. Needs a retrieve-from-container skill
   (checklist 4.4).
+
+## 1.7 Perception: mask + depth -> pose (geometry done, open-vocabulary detector still to plug in)
+
+`smartarm/perception/`: `PerceptionLocator` renders the overhead RGB-D camera, asks a `Detector` for the object's mask,
+back-projects the masked depth to world points and fits the object's shape: a sphere fit for fruit, a minimum-area
+rectangle of the top face for blocks, the principal axis plus silhouette width for the banana. It returns the same
+`ObjectEstimate` as the ground-truth locator, so `ClassicalSkills(arm, plan_locate=PerceptionLocator(world))` plans
+from perception with no other change. Sizes are measured (so S2 sizes work), the object's kind (sphere/box/capsule)
+comes from its class, the table height is known.
+
+Detector used now: `SimSegmentationDetector`, perfect masks from MuJoCo's labels, i.e. the best any detector + SAM2 could
+do. A colour rule was tried first and dropped (rendered colours are washed out by the lighting). Real detector: OWLv2 or
+Grounding DINO + SAM2 behind the same `Detector.detect(frame, names)` interface; the VM this was built in cannot reach
+Hugging Face, so that part is untested and runs on the laptop/desktop.
+
+Accuracy vs ground truth (`python -m scripts.perception_eval --layouts 25`):
+
+| Condition | Worst xy error | Box/banana heading p95 |
+| --- | --- | --- |
+| perfect depth and masks | 1.4 mm | 0.5 deg |
+| 2 mm depth noise, masks 2 px too wide | 3.0 mm | 0.9 deg |
+| 5 mm depth noise, masks 4 px too wide | 2.5 mm | 1.6 deg |
+
+Target (1.5 cm) met with a wide margin. Bug found on the way: the highest depth point is a noise outlier, so the "top face"
+band missed the real top and box headings were off by up to 40 degrees at 2-5 mm noise; the top height is now a percentile.
+Picking from perception poses: 65/65 held, 65/65 placed (`grasp_trials.py --place --perception`, seeds 100-111), the same as
+ground truth (all picks incl. planner refusals 90.3% vs 91.0%).
+
+Still on ground truth (1.8 replaces them): neighbour positions for the collision check, "is it lifted" after a pick,
+the held object, container checks, and the Executive's `inside(...)` state. The overhead camera cannot see an object in
+the gripper, so the verification needs the wrist camera.
+
+### Open-vocabulary detector (written Dec 17, not yet run on real weights)
+
+`smartarm/perception/openvocab.py`: `OpenVocabDetector(vocabulary=list(world.object_cfg))`. OWLv2 (`google/owlv2-base-patch16-ensemble`)
+proposes boxes for every object name at once ("a photo of a blue block"), boxes bigger than 5% of the image (table, bowl, arm)
+or below the score threshold are dropped, each name gets one box and no two names share a box (so the apple cannot be reported
+as the orange), then SAM2 (`facebook/sam2.1-hiera-tiny`) turns the chosen boxes into masks. The models sit behind a two-method
+`Backend`, so the logic is tested with a deliberately bad fake backend (`tests/test_openvocab.py`); the real `HFBackend` follows
+the current Hugging Face docs but has not been run, because the VM it was written in cannot reach Hugging Face.
+
+Run on the laptop (needs `pip install torch transformers`; CPU torch is enough):
+`python -m scripts.perception_eval --detector openvocab --layouts 5 --debug-dir output/ov`
+It prints the same accuracy table, lists objects not found and objects found more than 15 mm off, and saves an overlay image
+per layout (masks and boxes) so a wrong detection is visible at a glance.
+
+## Realistic object visuals (1.7 follow-up)
+
+Why: OWLv2 never boxed the smooth yellow capsule as "a banana" (2 of 10 layouts missed, top proposals were arm parts), and the first
+real-detector run also showed the scene was overexposed (green block rendered mint, purple pink). Fixes:
+
+- **Lighting** (`world.py`): headlight and the overhead light toned down; rendered colours now within 0.2 of each object's rgba
+  (`test_rendered_colours_stay_close_to_object_colours`).
+- **Visual meshes** (`visual:` key per object in `configs/default.yaml`): textured YCB scans for banana, apple and orange. The mesh
+  geom has contype 0 and density 0 (it never collides and has no mass); segmentation and depth renders see it. Apple and orange
+  keep their sphere as the physics shape (hidden, group 3); a missing asset falls back to the plain colour.
+- **Banana physics is a chain of 3 capsules** (`chain:` key, `assets/visuals/banana/chain.json`) following the curve of the real
+  scan (ends 13 mm off the middle), radius 9.5 mm (the mesh is 19 mm thick), mass split evenly. Body origin = middle of the curve,
+  body x axis = tangent there, so the ground-truth pose, yaw and the grasp point are unchanged in meaning. `size[0]` scales the
+  chain and the mesh together, so S2 resizing still works (S2 does not recolour textured objects).
+  `scripts/prepare_visual_asset.py banana ... --chain 3` makes the chain from the visible silhouette's centreline.
+- Perception: the capsule width/centre use a thin slab around the middle (jaws close there), not the whole silhouette, which a
+  bent banana inflates (9 mm error before). Sim-mask perception over 20 layouts: banana xy 1.6 mm mean, size 0.7 mm, yaw p95 3.8 deg;
+  fruit size within 3.3 mm (real fruit is not a perfect sphere). Test tolerances for textured objects loosened accordingly.
+- The banana footprint (`_extent`) changed, so layouts for the same seed changed: `test_nudge_frees_a_blocked_block` moved from
+  seed 105 to seed 129 (green block).
+- Results with everything in: perception-planned picks 66/72 = 91.7% (66/67 held, 66/66 placed; banana 12/12); evaluation
+  baseline `results/phase1_visuals` S0 37/40 = 92% [80-97%], S1 22/40 = 55%, S2 24/40 = 60%, S6 3/40 = 8%: unchanged within noise
+  from `results/phase1_baseline` (S0 95%). Use `phase1_visuals` as the baseline from now on.
+- Licence: YCB is CC BY 4.0, attribution in `assets/visuals/SOURCES.md`.
+
+## Open-vocabulary detector v2: relative scores instead of thresholds (1.7)
+
+First real run with realistic visuals (10 layouts, OWLv2 + SAM2 on CPU): banana found 10/10 and fruit fine, but the blue block was
+missed in 7 layouts and boxed on the wrong thing in 3 (114-275 mm off). `ov_debug` showed why: for "a photo of a blue block" OWLv2's
+best box was the BIN (score 0.05) and the real saturated-blue cube scored under 0.005. Absolute scores are fragile (earlier, in the
+overexposed render, the same cube scored 0.53), so no threshold works. New design (`openvocab.py`):
+
+1. OWLv2 objectness picks the top 100 candidate boxes; boxes that are not object-sized (> 2.5% of the image, < 6 px) are dropped and
+   duplicates merged (NMS 0.5).
+2. For each remaining box, a softmax over all names says how the box splits among them (the box's *relative* preference).
+3. Names are assigned to boxes one-to-one by Hungarian assignment on those shares; a name only takes a box if its share is >= 0.3
+   (1/6 would mean "no idea"), so junk stays nameless and an absent object stays absent.
+
+`python3 -m scripts.ov_debug --seed 100 --count 10 --only-missing` prints the candidate table (objectness, best names, assignment).
+Unit tests use faint logits (-6 own / -9 others), a louder decoy, a table-sized box, duplicates and a missing object; replacing the
+shares by absolute logits makes 4 of them fail. Not yet validated on real weights.
+
+
+## 1.7.1 geometry-first discovery (Dec 17)
+
+New: `smartarm/perception/discovery.py` (`TableDiscovery`, `Candidate`, RANSAC `fit_plane`, `world_points`), `fixtures.py`
+(`FixtureRegistry`), sim helpers `SimWorld.render_arm_mask` and `render_without_objects`, `perception_eval --detector geometry`,
+`tests/test_discovery.py` (14 tests). Result on 30 layouts: recall 180/180, 0 false positives, also with 2 and 4 mm depth noise
+(details in `docs/perception_v2_plan.md`). The name-first `OpenVocabDetector` stays for now (it becomes the namer's backend in 1.7.4);
+its relative-assignment rewrite was not validated on real weights before the plan changed.

@@ -17,6 +17,7 @@ import time
 from collections import defaultdict
 
 from smartarm.hardware.sim_arm import SimArm
+from smartarm.perception import PerceptionLocator
 from smartarm.skills import ClassicalSkills
 from smartarm.stats import wilson
 
@@ -26,12 +27,13 @@ def main() -> None:
     ap.add_argument("--layouts", type=int, default=9, help="layouts (seeds); each gives one pick per object")
     ap.add_argument("--first-seed", type=int, default=100, help="seeds 0-99 are for development; trials start at 100")
     ap.add_argument("--place", action="store_true", help="after a successful pick, place into the goal container")
+    ap.add_argument("--perception", action="store_true", help="plan from the overhead RGB-D camera (perfect masks) instead of ground truth")
     ap.add_argument("--json", default="", help="write per-trial results to this file")
     args = ap.parse_args()
 
     rows, t0 = [], time.time()
     with SimArm() as arm:
-        sk = ClassicalSkills(arm)
+        sk = ClassicalSkills(arm, plan_locate=PerceptionLocator(arm.world) if args.perception else None)
         for seed in range(args.first_seed, args.first_seed + args.layouts):
             for name in list(arm.world.reset(seed)):
                 arm.world.reset(seed)

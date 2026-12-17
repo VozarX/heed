@@ -5,6 +5,7 @@ official arm file stays untouched and the layout is driven by configs/default.ya
 """
 from __future__ import annotations
 
+import json
 import math
 
 import mujoco
@@ -58,7 +59,7 @@ class SimWorld:
     # ---- scene construction --------------------------------------------------
     def _build(self) -> mujoco.MjModel:
         sim = self.cfg["sim"]
-        spec = mujoco.MjSpec.from_file(str(REPO_ROOT / sim["arm_model"]))
+        spec = self._spec = mujoco.MjSpec.from_file(str(REPO_ROOT / sim["arm_model"]))
         spec.option.timestep = sim["timestep"]
         # grasp-stable friction: the default soft pyramidal cone lets held objects creep under load
         spec.option.cone = mujoco.mjtCone.mjCONE_ELLIPTIC
@@ -68,9 +69,15 @@ class SimWorld:
         spec.visual.global_.offheight = 960
         wb = spec.worldbody
 
+        # Lighting sets the rendered colours. The old 0.8 directional light plus MuJoCo's default headlight (diffuse 0.4,
+        # specular 0.5) overexposed the scene: the green block rendered mint and the purple block pink, and OWLv2 missed
+        # "a green block". These values keep rendered colours close to each object's rgba (tests/test_perception.py).
+        spec.visual.headlight.ambient = [0.25, 0.25, 0.25]
+        spec.visual.headlight.diffuse = [0.25, 0.25, 0.25]
+        spec.visual.headlight.specular = [0.05, 0.05, 0.05]
         wb.add_light(
             pos=[0.2, 0, 1.5], dir=[0, 0, -1], type=mujoco.mjtLightType.mjLIGHT_DIRECTIONAL,
-            diffuse=[0.8, 0.8, 0.8], specular=[0.05, 0.05, 0.05],
+            diffuse=[0.55, 0.55, 0.55], specular=[0.05, 0.05, 0.05],
         )
         wb.add_geom(
             name="floor", type=mujoco.mjtGeom.mjGEOM_PLANE, size=[3, 3, 0.05],
@@ -188,6 +195,20 @@ class SimWorld:
         elif kind == "box":
             body.add_geom(name=f"{o['name']}_geom", type=mujoco.mjtGeom.mjGEOM_BOX, size=size, **common)
             o["_rest_z"], o["_extent"] = size[2], math.hypot(size[0], size[1])
+        elif kind == "capsule" and o.get("chain"):
+            # a bent object (banana): a short chain of capsules along its centreline instead of one straight capsule.
+            # The chain file is in the body frame for radius c["radius"]; size[0] scales it (S2 changes sizes).
+            c = json.load(open(REPO_ROOT / o["chain"]))
+            k = size[0] / c["radius"]
+            pts = np.array(c["points"], float) * k
+            n = len(pts) - 1
+            geom_common = {**common, "mass": o["mass"] / n}
+            for i in range(n):
+                body.add_geom(
+                    name=f"{o['name']}_geom" + (str(i) if i else ""), type=mujoco.mjtGeom.mjGEOM_CAPSULE,
+                    fromto=[*pts[i], *pts[i + 1]], size=[size[0], 0, 0], **geom_common,
+                )
+            o["_rest_z"], o["_extent"] = size[0], 0.8 * (size[0] + float(np.abs(pts[:, 0]).max()))
         elif kind == "capsule":
             # capsule axis is local z; lay it along the body's x axis
             body.add_geom(
@@ -197,6 +218,31 @@ class SimWorld:
             o["_rest_z"], o["_extent"] = size[0], 0.8 * (size[0] + size[1])  # footprint is a slim oval, not a circle
         else:
             raise ValueError(f"unknown object kind {kind!r}")
+        if o.get("visual"):
+            self._add_visual(body, o)
+
+    def _add_visual(self, body, o):
+        """Look-only mesh over the physics shape: collisions, mass and the grasp stay those of the simple shape; the cameras
+        see the textured mesh (and the segmentation/depth renders use it too). The physics geom moves to hidden group 3."""
+        v, name = o["visual"], o["name"]
+        if not (REPO_ROOT / v["mesh"]).exists() or not (REPO_ROOT / v["texture"]).exists():
+            return   # asset not fetched yet (scripts/fetch_ycb.py): keep the plain coloured shape
+        spec = self._spec
+        mesh, tex, mat = f"{name}_vis_mesh", f"{name}_vis_tex", f"{name}_vis_mat"
+        k = 1.0
+        if o.get("chain"):   # same scale as the physics chain (S2 resizes objects)
+            k = o["size"][0] / json.load(open(REPO_ROOT / o["chain"]))["radius"]
+        spec.add_mesh(name=mesh, file=str(REPO_ROOT / v["mesh"]), scale=[k, k, k])
+        spec.add_texture(name=tex, type=mujoco.mjtTexture.mjTEXTURE_2D, file=str(REPO_ROOT / v["texture"]))
+        m = spec.add_material(name=mat)
+        m.textures[mujoco.mjtTextureRole.mjTEXROLE_RGB] = tex
+        for g in body.geoms:
+            if g.name.startswith(f"{name}_geom"):
+                g.group = 3
+        body.add_geom(
+            name=f"{name}_visual", type=mujoco.mjtGeom.mjGEOM_MESH, meshname=mesh, material=mat,
+            contype=0, conaffinity=0, density=0, group=1,
+        )
 
     # ---- reset / layout ------------------------------------------------------
     def reset(self, seed: int | None = None) -> dict[str, Pose]:
@@ -307,6 +353,49 @@ class SimWorld:
         fy = (h / 2) / math.tan(math.radians(self.model.cam_fovy[self.model.camera(camera).id]) / 2)
         K = np.array([[fy, 0, w / 2], [0, fy, h / 2], [0, 0, 1]])
         return CameraFrame(rgb=rgb, depth=d, intrinsics=K, timestamp=float(self.data.time))
+
+    def render_masks(self, camera: str) -> dict[str, np.ndarray]:
+        """Visible pixels of each object from `camera`, from the simulator's own labels (what a perfect segmenter would give).
+        Simulation only: real perception must get masks from a detector."""
+        c = self.cfg["sim"]["cameras"][camera]
+        r = self._renderer(c["height"], c["width"])
+        r.update_scene(self.data, camera=camera)
+        r.enable_segmentation_rendering()
+        seg = r.render().copy()
+        r.disable_segmentation_rendering()
+        geom = seg[..., 0]
+        valid = seg[..., 1] == int(mujoco.mjtObj.mjOBJ_GEOM)
+        body_of = np.where(valid, self.model.geom_bodyid[np.clip(geom, 0, self.model.ngeom - 1)], -1)
+        return {n: body_of == self.model.body(f"obj_{n}").id for n in self.object_cfg}
+
+    def render_arm_mask(self, camera: str) -> np.ndarray:
+        """Pixels covered by the arm at its current joint state (every geom of the arm's kinematic tree). On the real arm the same
+        mask comes from rendering the arm model at the measured joint angles; the joint angles are known there too."""
+        c = self.cfg["sim"]["cameras"][camera]
+        r = self._renderer(c["height"], c["width"])
+        r.update_scene(self.data, camera=camera)
+        r.enable_segmentation_rendering()
+        seg = r.render().copy()
+        r.disable_segmentation_rendering()
+        geom = np.clip(seg[..., 0], 0, self.model.ngeom - 1)
+        valid = seg[..., 1] == int(mujoco.mjtObj.mjOBJ_GEOM)
+        m = self.model
+        arm_root = m.body_rootid[m.jnt_bodyid[m.joint(JOINT_NAMES[0]).id]]
+        return valid & (m.body_rootid[m.geom_bodyid[geom]] == arm_root)
+
+    def render_without_objects(self, camera: str, depth: bool = False) -> CameraFrame:
+        """The scene as the camera would see it with every object lifted off the table: the 'empty table' reference image.
+        Nothing is stepped; the objects are parked under the table for one render and put back."""
+        qpos = self.data.qpos.copy()
+        for n in self.object_cfg:
+            adr = self.model.joint(f"{n}_free").qposadr[0]
+            self.data.qpos[adr:adr + 7] = [0.2, 0.0, -3.0, 1, 0, 0, 0]
+        mujoco.mj_forward(self.model, self.data)
+        try:
+            return self.render(camera, depth=depth)
+        finally:
+            self.data.qpos[:] = qpos
+            mujoco.mj_forward(self.model, self.data)
 
     def camera_pose(self, camera: str) -> tuple[np.ndarray, np.ndarray]:
         """(position, 3x3 rotation) of a camera in the world frame; the 'calibration' of a sim camera."""

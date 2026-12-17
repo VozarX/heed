@@ -16,6 +16,7 @@ Pygments==2.21.0
 PyOpenGL==4.0.0
 pytest==9.2.0
 PyYAML==6.0.5
+scipy==1.15.3
 tomli==2.5.0
 typing_extensions==4.16.0
 websockets==16.1.1

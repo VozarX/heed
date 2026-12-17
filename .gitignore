@@ -5,3 +5,6 @@ __pycache__/
 .pytest_cache/
 output/*
 !output/.gitkeep
+
+# raw downloads of scanned meshes (re-fetchable); converted assets in assets/visuals ARE committed
+assets/_raw/

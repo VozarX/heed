@@ -39,6 +39,9 @@ python scripts/check_reach.py      # where can the arm grasp from straight above
 python scripts/grasp_reach_map.py  # where can the full grasp planner pick every object kind?
 python scripts/grasp_trials.py --place   # 54 seeded pick+place trials with 95% intervals
 python -m scripts.run_tidy --episodes 20           # tidy the whole table, seeded episodes (run from the repo root)
+python -m scripts.perception_eval --layouts 30     # pose error of the perception pipeline vs ground truth
+python scripts/grasp_trials.py --place --perception  # pick from overhead RGB-D poses instead of ground truth
+python -m scripts.perception_eval --detector openvocab --layouts 5 --debug-dir output/ov  # OWLv2 + SAM2 (pip install torch transformers)
 python -m scripts.evaluate --episodes 40 --workers 3  # splits S0/S1/S2/S6 with 95% CIs, resumable; writes results/eval/report.md
 ```
 
@@ -60,7 +63,7 @@ smartarm/
 configs/default.yaml     every number you may want to change: layout, cameras, home pose, speeds
 assets/so101/            official SO-101 MuJoCo model (Apache-2.0, see SOURCE.md)
 scripts/                 smoke test, viewer, previews, reach analysis,
-                         grasp_trials.py (does the pick hold?), run_tidy.py (full tidy over seeded layouts), evaluate.py (test splits with CIs)
+                         grasp_trials.py (does the pick hold?), run_tidy.py (full tidy over seeded layouts), evaluate.py (test splits with CIs), perception_eval.py (pose accuracy)
 tests/
 docs/                    architecture, phase notes, reach map
 requirements-lock.txt    pinned dependency versions
@@ -94,3 +97,7 @@ must find objects through the cameras.
 pip install -r requirements-lock.txt
 pip install -e . --no-deps
 ```
+
+## Realistic object visuals (optional)
+
+`python3 -m scripts.fetch_ycb` downloads the YCB apple and orange scans (needs huggingface.co) and converts them; the banana ships with the repo. They only change how objects look to the cameras, not the physics. Sources and licence: `assets/visuals/SOURCES.md`. Note: on WSL use `python3`, not `python`.
