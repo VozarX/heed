@@ -270,3 +270,6 @@ First dataset (laptop, seeds 2000-2002, 573 s): 3/3 episodes saved, 897/876/901 
 
 ## F1.1 / F1.2 (devlog clip, README)
 `python3 -m scripts.make_clip --seed 2000` renders one tidy episode: third-person view, overhead and wrist cameras, caption with the running skill and a tidy counter. Writes `output/clips/heed_hero.mp4` (devlog clip, 3x real time) and `docs/media/heed_hero.gif` (README, about 6x). Weekly: re-run with a new seed after each milestone and post the mp4.
+
+## 1.7.7 Personal-item safety (built; real-model numbers pending)
+Five textured personal items, a lower bar for leaving them alone, unknown goes to ask (not the bin). See the progress log in docs/phase1_close_and_2_2_plan.md.

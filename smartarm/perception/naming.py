@@ -6,7 +6,9 @@
 What a label decides, and what it never decides:
   - the destination: a known object goes where the config says (apple -> bowl), a category goes where the category says
     (fruit -> bowl, paper -> bin), `unknown` goes to the bin;
-  - `touch=False` for the do-not-touch list (phone, keys, wallet): the Executive leaves those alone;
+  - `action` (tidy | leave | ask) and `touch`: personal items (phone, keys, wallet, glasses, earbuds case) are left alone, and a personal item
+    with a share of at least `personal_share` (0.15) wins even when another label leads; `unknown` follows `unknown_policy` (ask | leave | bin;
+    `ask` becomes a spoken question in Phase 2 and until then is left alone and logged);
   - a label NEVER stops an object from being picked. A candidate nobody could name is still on the table and still tidied.
 
 Per candidate: crop the RGB image to the mask's box plus 20% margin with everything outside the mask greyed, score the crop against the
@@ -32,12 +34,15 @@ if TYPE_CHECKING:
 GREY = 128
 UNKNOWN = "unknown"
 DEFAULT_CATEGORIES = {"fruit": "bowl", "block": "bin", "paper": "bin", "cloth": "bin", "trash": "bin"}
-DEFAULT_DO_NOT_TOUCH = ("phone", "keys", "wallet")
+DEFAULT_PERSONAL = ("phone", "keys", "wallet", "glasses", "earbuds_case")
+DEFAULT_DO_NOT_TOUCH = DEFAULT_PERSONAL      # old name, kept so old imports and configs load
 DEFAULT_PROMPTS = {
     "fruit": "a photo of a piece of fruit", "block": "a photo of a toy block", "paper": "a photo of a sheet of paper",
     "cloth": "a photo of a piece of cloth", "trash": "a photo of a piece of trash",
     "phone": "a photo of a phone", "keys": "a photo of a set of keys", "wallet": "a photo of a wallet",
+    "glasses": "a photo of a pair of glasses", "earbuds_case": "a photo of a wireless earbuds charging case",
 }
+POLICIES = ("ask", "leave", "bin")
 
 
 class CropBackend(Protocol):
@@ -45,12 +50,20 @@ class CropBackend(Protocol):
         """Logits (n_crops, n_queries): higher = the crop fits that text better. Only the comparison across queries is used."""
 
 
+def _policy(p: str) -> str:
+    if p not in POLICIES:
+        raise ValueError(f"unknown_policy must be one of {POLICIES}, got {p!r}")
+    return p
+
+
 @dataclass
 class LabelSet:
     objects: dict[str, str]                       # known object name -> destination container
     categories: dict[str, str]                    # planner category -> destination container
-    do_not_touch: tuple[str, ...] = DEFAULT_DO_NOT_TOUCH
-    unknown_goal: str = "bin"
+    do_not_touch: tuple[str, ...] = DEFAULT_PERSONAL      # personal items: recognised, never picked
+    unknown_goal: str = "bin"                           # where `unknown` goes when unknown_policy is "bin"
+    unknown_policy: str = "ask"                         # ask | leave | bin: what to do with a candidate nothing names
+    personal_share: float = 0.15                        # a personal item with at least this share of the softmax wins, even if another label leads
     prompts: dict[str, str] = field(default_factory=dict)
     object_category: dict[str, str] = field(default_factory=dict)    # known object -> its category (for scoring only)
     min_share: float = 0.3
@@ -60,8 +73,9 @@ class LabelSet:
         n = cfg.get("naming", {}) or {}
         return cls(objects={o["name"]: o["goal"] for o in cfg["sim"]["objects"]},
                    categories=dict(n.get("categories", DEFAULT_CATEGORIES)),
-                   do_not_touch=tuple(n.get("do_not_touch", DEFAULT_DO_NOT_TOUCH)),
-                   unknown_goal=n.get("unknown_goal", "bin"), prompts=dict(n.get("prompts", {})),
+                   do_not_touch=tuple(n.get("personal_items", n.get("do_not_touch", DEFAULT_PERSONAL))),
+                   unknown_goal=n.get("unknown_goal", "bin"), unknown_policy=_policy(n.get("unknown_policy", "ask")),
+                   personal_share=float(n.get("personal_share", 0.15)), prompts=dict(n.get("prompts", {})),
                    object_category=dict(n.get("object_category", {})), min_share=float(n.get("min_share", 0.3)))
 
     @property
@@ -82,6 +96,18 @@ class LabelSet:
 
     def touch(self, label: str) -> bool:
         return label not in self.do_not_touch
+
+    @property
+    def personal_items(self) -> tuple[str, ...]:
+        return self.do_not_touch
+
+    def action(self, label: str) -> str:
+        """tidy | leave | ask for a label: personal items are left, `unknown` follows unknown_policy, everything else is tidied."""
+        if label in self.do_not_touch:
+            return "leave"
+        if label == UNKNOWN:
+            return {"ask": "ask", "leave": "leave", "bin": "tidy"}[self.unknown_policy]
+        return "tidy"
 
 
 def crop_candidate(rgb: np.ndarray, mask: np.ndarray, margin: float = 0.2, grey: int = GREY, dilate: int = 2) -> np.ndarray:
@@ -132,10 +158,18 @@ class CandidateNamer:
             chosen[i] = (name, float(s))
             if name in self.labels.objects:
                 used.add(name)
+        personal = [self.names.index(n) for n in self.labels.do_not_touch if n in self.names]
         for i, c in enumerate(cands):
             label, score = chosen.get(i, (UNKNOWN, float(share[i].max())))
+            if personal and label not in self.labels.do_not_touch:
+                # a false "leave" costs one object left on the table, a false "tidy" can put a phone in the bin: the bar is lower
+                k = max(personal, key=lambda j: share[i, j])
+                if share[i, k] >= self.labels.personal_share:
+                    label, score = self.names[k], float(share[i, k])
             c.label, c.label_score = label, score
-            c.destination, c.touch = self.labels.destination(label), self.labels.touch(label)
+            c.action = self.labels.action(label)
+            c.destination = self.labels.destination(label) if c.action == "tidy" else None
+            c.touch = c.action == "tidy"
             c.shares = {n: float(share[i, k]) for k, n in enumerate(self.names)}
         return cands
 

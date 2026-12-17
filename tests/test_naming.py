@@ -1,11 +1,14 @@
 """1.7.4 naming: a label decides the destination and whether to touch, never whether the object is on the table."""
 from types import SimpleNamespace
 
+import dataclasses
+
 import numpy as np
 import pytest
 
 from smartarm.config import load_config
 from smartarm.core import GoalGraph
+from smartarm.core.goal import GoalError
 from smartarm.perception import CandidateNamer, ColourBackend, LabelSet, tidy_goal
 from smartarm.perception.discovery import Candidate
 from smartarm.perception.naming import crop_candidate
@@ -39,10 +42,15 @@ def frame():
     return SimpleNamespace(rgb=np.full((60, 80, 3), 200, np.uint8))
 
 
-def name(rows, n=None):
+def name(rows, n=None, labels=None):
+    labels = labels or LS
     cands = [cand(i) for i in range(len(rows))]
-    CandidateNamer(LS, Scripted(LS.labels, rows))(frame(), cands)
+    CandidateNamer(labels, Scripted(labels.labels, rows))(frame(), cands)
     return cands
+
+
+def with_policy(policy, **kw):
+    return dataclasses.replace(LS, unknown_policy=policy, **kw)
 
 
 def test_labels_cover_objects_categories_and_do_not_touch():
@@ -61,9 +69,38 @@ def test_a_category_label_sends_a_novel_object_to_the_categorys_container():
     assert (a.label, a.destination) == ("paper", "bin") and (b.label, b.destination) == ("fruit", "bowl")
 
 
-def test_nothing_fits_means_unknown_and_unknown_goes_to_the_bin():
-    (c,) = name([{}])                       # flat logits: every label gets 1/11 of the share
-    assert c.label == "unknown" and c.destination == "bin" and c.touch
+def test_nothing_fits_means_unknown_and_unknown_is_asked_about_not_binned():
+    (c,) = name([{}])                       # flat logits: every label gets the same small share
+    assert c.label == "unknown" and c.action == "ask" and c.destination is None and not c.touch
+
+
+def test_the_unknown_policy_can_be_leave_or_bin():
+    (c,) = name([{}], labels=with_policy("leave"))
+    assert c.action == "leave" and not c.touch and c.destination is None
+    (c,) = name([{}], labels=with_policy("bin"))
+    assert c.action == "tidy" and c.touch and c.destination == "bin"
+    with pytest.raises(ValueError):
+        LabelSet.from_config({**CFG, "naming": {**CFG["naming"], "unknown_policy": "dump"}})
+
+
+def test_a_personal_item_with_a_modest_share_beats_a_stronger_tidy_label():
+    # blue_block leads (share about 0.5) but the phone has about 0.2: a false leave is cheap, a phone in the bin is not
+    (c,) = name([{"blue_block": 3.0, "phone": 2.1}])
+    assert c.label == "phone" and c.action == "leave" and not c.touch and c.destination is None
+    (c,) = name([{"blue_block": 3.0, "phone": 0.0}])                      # phone far behind: the block is tidied
+    assert c.label == "blue_block" and c.action == "tidy" and c.destination == "bin"
+
+
+def test_all_five_personal_items_are_left_alone():
+    assert set(LS.personal_items) == {"phone", "keys", "wallet", "glasses", "earbuds_case"}
+    for item in LS.personal_items:
+        (c,) = name([{item: 6.0}])
+        assert c.label == item and c.action == "leave" and not c.touch
+
+
+def test_the_old_do_not_touch_key_still_loads():
+    old = {**CFG, "naming": {k: v for k, v in CFG["naming"].items() if k != "personal_items"} | {"do_not_touch": ["phone"]}}
+    assert LabelSet.from_config(old).personal_items == ("phone",)
 
 
 def test_do_not_touch_items_are_named_but_left_alone():
@@ -148,7 +185,7 @@ def test_colour_baseline_names_the_blocks_and_sends_them_to_the_bin(world):
             assert b in by and by[b].destination == "bin" and by[b].touch, (seed, b)
 
 
-def test_unnamed_targets_get_category_ids_and_are_still_tidied(world):
+def test_unnamed_targets_get_category_ids_and_follow_the_unknown_policy(world):
     world.reset(100)
 
     class Nothing:                                           # a backend that recognises nothing
@@ -156,10 +193,13 @@ def test_unnamed_targets_get_category_ids_and_are_still_tidied(world):
             return np.zeros((len(crops), len(queries)))
     loc = GenericLocator(world, namer=CandidateNamer(LS, Nothing()))
     targets = loc.locate_all()
-    assert len(targets) == 6 and all(t.label == "unknown" and t.destination == "bin" and t.touch for t in targets)
+    assert len(targets) == 6 and all(t.label == "unknown" and t.destination is None and not t.touch for t in targets)
     assert sorted(t.id for t in targets) == [f"unknown_{k}" for k in range(1, 7)]
-    goal = tidy_goal(targets, {"bowl", "bin"})
-    assert len(goal.relations) == 6                          # nothing is dropped just because nobody could name it
+    with pytest.raises(GoalError):                           # default policy ask: nothing unnamed is touched, so there is no goal
+        tidy_goal(targets, {"bowl", "bin"})
+    loc = GenericLocator(world, namer=CandidateNamer(with_policy("bin"), Nothing()))
+    goal = tidy_goal(loc.locate_all(), {"bowl", "bin"})
+    assert len(goal.relations) == 6                          # policy bin: nothing is dropped just because nobody could name it
 
 
 def test_locate_by_label_finds_the_target_the_namer_chose(world):

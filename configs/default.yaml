@@ -75,7 +75,9 @@ sim:
 # Naming (1.7.4): what a label decides. Known objects go to their own `goal`; categories and `unknown` go where listed here.
 naming:
   min_share: 0.3                 # a label needs this share of the candidate's softmax over all labels, else the candidate is `unknown`
-  unknown_goal: bin
+  unknown_policy: ask            # ask | leave | bin: a candidate nobody can name. ask = left alone and logged until Phase 2 turns it into a spoken question
+  unknown_goal: bin              # only used when unknown_policy is bin
+  personal_share: 0.15           # a personal item with at least this share wins even when another label leads (a false leave is cheap, a phone in the bin is not)
   categories: {fruit: bowl, block: bin, paper: bin, cloth: bin, trash: bin}
-  do_not_touch: [phone, keys, wallet]      # recognised, never picked
+  personal_items: [phone, keys, wallet, glasses, earbuds_case]      # recognised, never picked (old key: do_not_touch)
   object_category: {apple: fruit, orange: fruit, banana: fruit, blue_block: block, green_block: block, purple_block: block}

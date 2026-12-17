@@ -28,4 +28,4 @@ Fetched with `scripts/fetch_novel_meshes.py`, converted with `scripts/prepare_no
 | lemon | 014_lemon | same | 0.69 (to 40 mm average side) |
 | snack_box | 008_pudding_box | same | 0.58 (to 70 mm long) |
 
-No scan is used for card, notepad, cloth, phone, keys, wallet: the dataset's `039_key` only has a tsdf folder, no mesh.
+No scan is used for card, notepad and cloth. The personal items (phone, keys, wallet, glasses, earbuds case) are built by `scripts/make_personal_items.py` from boxes, cylinders and rings with textures painted in code (original work, same licence as the repo); the dataset's `039_key` only has a tsdf folder, no mesh.

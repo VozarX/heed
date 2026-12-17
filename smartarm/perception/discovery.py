@@ -38,7 +38,8 @@ class Candidate:
     label: str | None = None             # filled in by the namer (1.7.4)
     label_score: float = 0.0
     destination: str | None = None       # where the namer says it goes (container name); None = leave it alone
-    touch: bool = True                   # False for the do-not-touch list (1.7.4)
+    touch: bool = True                   # False when the action is leave or ask (1.7.4, 1.7.7)
+    action: str = "tidy"                  # tidy | leave | ask
     shares: dict | None = None           # the namer's share per label, for debugging
     parts: list | None = None            # when ambiguous because two objects touch: world xy of each (1.7.2 split probes)
 

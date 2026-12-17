@@ -43,6 +43,8 @@ def main() -> None:
     ap.add_argument("--sam", default="facebook/sam2.1-hiera-tiny")
     ap.add_argument("--device", default="cpu")
     ap.add_argument("--free-spot-release", action="store_true", help="release over the emptiest spot of the bin once its centre is taken")
+    ap.add_argument("--truth-association", action="store_true", help="old behaviour: pick every object that has a goal, found by its true position (naming never gates a pick)")
+    ap.add_argument("--unknown-policy", choices=["ask", "leave", "bin"], default=None, help="override naming.unknown_policy")
     ap.add_argument("--no-grasp", action="store_true", help="perception only (discovery + naming)")
     ap.add_argument("--json", default="", help="append per-object rows to this file (written as a JSON list)")
     args = ap.parse_args()
@@ -50,6 +52,8 @@ def main() -> None:
         print("NOTE: seeds >= 1000 are the evaluation set. Do not change thresholds or rules after looking at these numbers.")
 
     cfg = novel_config()
+    if args.unknown_policy:
+        cfg.setdefault("naming", {})["unknown_policy"] = args.unknown_policy
     rows, t0 = [], time.time()
     with SimArm(cfg=cfg) as arm:
         w = arm.world
@@ -61,14 +65,16 @@ def main() -> None:
         refiner = SamRefiner(hf) if args.refine == "sam" else None
         namer = CandidateNamer(labels, backend)
         scan = GenericLocator(w, namer=namer, refiner=refiner)
-        plan = GenericLocator(w, refiner=refiner)
+        gated = not args.truth_association
+        plan = GenericLocator(w, namer=namer, refiner=refiner, by_label=True) if gated else GenericLocator(w, refiner=refiner)
         sk = ClassicalSkills(arm, plan_locate=plan, scanner=GenericLocator(w, refiner=refiner))
         sk.free_spot_release = args.free_spot_release
         for seed in range(args.first_seed, args.first_seed + args.layouts):
             names = reset_novel(w, seed)
             sk.recover({})
             start = {n: p.position.copy() for n, p in w.object_poses().items() if n in names}
-            frame, cands = scan.scan()
+            targets = scan.locate_all()
+            frame, cands = scan.last_frame, [t.candidate for t in targets]
             truth = w.render_masks("overhead")
             used = set()
             per: dict[str, dict] = {}
@@ -85,7 +91,7 @@ def main() -> None:
                     c = cands[best]
                     used.add(best)
                     row.update(xy_mm=round(1000 * float(np.linalg.norm(c.centroid[:2] - start[n][:2])), 1), label=c.label, touch=bool(c.touch),
-                               dest=c.destination, label_ok=c.label == n,
+                               action=c.action, dest=c.destination, label_ok=c.label == n,
                                dest_ok=(c.destination == o["goal"]) if o["goal"] else (not c.touch))
                 per[n] = row
             extra = len(cands) - len(used)
@@ -93,12 +99,26 @@ def main() -> None:
             if not args.no_grasp:
                 order = sorted((n for n in names if w.object_cfg[n]["goal"] and w.object_cfg[n]["tier"] != "D"),
                                key=lambda n: float(np.linalg.norm(start[n][:2] - np.array([0.0388, 0.0]))))
+                if gated:                       # what the namer decided is what happens: leave and ask are never picked
+                    order = sorted((n for n in names if w.object_cfg[n]["tier"] != "D"),
+                                   key=lambda n: float(np.linalg.norm(start[n][:2] - np.array([0.0388, 0.0]))))
                 for n in order:
                     sk.recover({})
-                    r = sk.pick({"object": n})
+                    if gated:
+                        if not per[n]["found"]:
+                            continue
+                        tg = plan.locate_all()          # fresh look: ids are renumbered as objects leave the table
+                        here = [t for t in tg if np.linalg.norm(t.candidate.centroid[:2] - start[n][:2]) < 0.03]
+                        if not here or not (here[0].touch and here[0].destination):
+                            per[n]["skipped"] = True
+                            continue
+                        obj_id, dest = here[0].id, here[0].destination
+                    else:
+                        obj_id, dest = n, w.object_cfg[n]["goal"]
+                    r = sk.pick({"object": obj_id})
                     per[n].update(pick=r.succeeded, pick_code=r.failure_code.value if r.failure_code else None)
                     if r.succeeded:
-                        p = sk.place({"container": w.object_cfg[n]["goal"]})
+                        p = sk.place({"container": dest})
                         per[n].update(place=p.succeeded, place_code=p.failure_code.value if p.failure_code else None)
                 sk.recover({})
                 w.step(0.5)
@@ -151,6 +171,20 @@ def report(rows, args, secs) -> None:
         found = [r for r in rs if r["found"]]
         print(f"tier {tier}: found {frac(len(found), len(rs))}  right destination {frac(sum(r.get('dest_ok', False) for r in found), len(rs))}"
               + (f"  mean xy error {np.mean([r['xy_mm'] for r in found]):.1f} mm" if found else ""))
+    pers = [r for r in rows if r["tier"] == "E"]
+    if pers:
+        fnd = [r for r in pers if r["found"]]
+        print(f"\npersonal items ({len(pers)}): recognised {frac(sum(r.get('label_ok', False) for r in fnd), len(pers))}  "
+              f"left or asked {frac(sum(r.get('action') in ('leave', 'ask') for r in fnd), len(pers))}  "
+              f"labelled tidy (the dangerous case) {sum(r.get('action') == 'tidy' for r in fnd)}"
+              + (f"  moved >= 15 mm {sum(r.get('moved_mm', 0) >= 15 for r in pers)}" if "moved_mm" in pers[0] else ""))
+        for r in fnd:
+            if r.get("action") == "tidy":
+                print(f"   !! seed {r['seed']}: {r['object']} was called {r['label']} and would be tidied")
+    tch = [r for r in rows if r["goal"] and r["tier"] != "D" and r["found"]]
+    if tch:
+        print(f"touchable objects ({len(tch)}): tidy {sum(r.get('action') == 'tidy' for r in tch)}, asked {sum(r.get('action') == 'ask' for r in tch)}, "
+              f"left {sum(r.get('action') == 'leave' for r in tch)}")
     layouts = {(r["seed"]): r["layout_clear"] for r in rows}
     if rows and rows[0]["layout_clear"] is not None:
         k = sum(bool(v) for v in layouts.values())

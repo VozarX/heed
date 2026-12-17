@@ -27,7 +27,7 @@ def test_every_novel_object_rests_at_its_stated_height(world):
 def test_tiers_are_all_there(world):
     t = by_tier(world.cfg)
     assert len(t["A"]) == 6 and t["B"] and t["C"] and t["D"] and t["E"]
-    assert set(t["E"]) == {"phone", "keys", "wallet"}
+    assert set(t["E"]) == {"phone", "keys", "wallet", "glasses", "earbuds_case"}
 
 
 def test_layouts_are_reproducible_and_composed(world):
