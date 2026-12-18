@@ -1,0 +1,79 @@
+[transformers] Model config: bos_token_id must be `None` or an integer within the vocabulary (between 0 and 31999), got 49406. This may result in unexpected behavior.
+[transformers] Model config: eos_token_id must be `None` or an integer within the vocabulary (between 0 and 31999), got 49407. This may result in unexpected behavior.
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Loading weights:   0%|          | 0/408 [00:00<?, ?it/s]Loading weights: 100%|██████████| 408/408 [00:00<00:00, 11702.87it/s]
+   seen: ['apple', 'banana', 'blue_block', 'green_block', 'orange', 'purple_block']
+      DISAGREE: perception True, truth not tidy: ['banana']
+      camera: table [('purple_block', [np.float64(0.175), np.float64(0.156)]), ('banana', [np.float64(0.209), np.float64(0.022)])] contents {'bowl': [('orange', 1664), ('apple', 1418)], 'bin': [('purple_block', 1826)]} placed {'orange': 'bowl', 'apple': 'bowl', 'green_block': 'bin', 'blue_block': 'bin', 'purple_block': 'bin'} areas {'orange': 1597, 'apple': 1405, 'banana': 1221, 'green_block': 831, 'blue_block': 762, 'purple_block': 1269} floor_px {'bowl': 4793, 'bin': 5385}
+      truth: {'banana': [0.214, 0.02, 0.009]}
+seed 410: OK  5/6 placed, 10 steps, 0 failed, 0/0 nudges ok, done; 0 already true, 0 failed steps, 0 replans
+   seen: ['apple', 'banana', 'blue_block', 'green_block', 'orange', 'purple_block']
+      DISAGREE: perception True, truth not tidy: ['banana']
+      camera: table [('blue_block', [np.float64(0.176), np.float64(0.156)]), ('banana', [np.float64(0.275), np.float64(-0.083)])] contents {'bowl': [('apple', 3114)], 'bin': [('blue_block', 1777)]} placed {'orange': 'bowl', 'apple': 'bowl', 'green_block': 'bin', 'purple_block': 'bin', 'blue_block': 'bin'} areas {'orange': 1546, 'apple': 1352, 'banana': 1223, 'green_block': 816, 'purple_block': 755, 'blue_block': 1266} floor_px {'bowl': 4646, 'bin': 5356}
+      truth: {'banana': [0.273, -0.089, 0.009]}
+seed 411: OK  5/6 placed, 10 steps, 0 failed, 0/0 nudges ok, done; 0 already true, 0 failed steps, 0 replans
+   seen: ['apple', 'banana', 'blue_block', 'green_block', 'orange', 'purple_block']
+      DISAGREE: perception True, truth not tidy: ['banana']
+      camera: table [('green_block', [np.float64(0.175), np.float64(0.156)]), ('banana', [np.float64(0.167), np.float64(0.005)])] contents {'bowl': [('orange', 1559), ('apple', 1508)], 'bin': [('green_block', 1821)]} placed {'orange': 'bowl', 'apple': 'bowl', 'purple_block': 'bin', 'blue_block': 'bin', 'green_block': 'bin'} areas {'orange': 1573, 'apple': 1396, 'banana': 1223, 'purple_block': 873, 'blue_block': 841, 'green_block': 1269} floor_px {'bowl': 4819, 'bin': 5382}
+      truth: {'banana': [0.162, 0.007, 0.009]}
+seed 412: OK  5/6 placed, 10 steps, 0 failed, 0/0 nudges ok, done; 0 already true, 0 failed steps, 0 replans
+   seen: ['apple', 'banana', 'blue_block', 'green_block', 'orange', 'purple_block']
+      DISAGREE: perception True, truth not tidy: ['banana']
+      camera: table [('purple_block', [np.float64(0.175), np.float64(0.156)]), ('banana', [np.float64(0.268), np.float64(-0.063)])] contents {'bowl': [('apple', 3131)], 'bin': [('purple_block', 1822)]} placed {'orange': 'bowl', 'apple': 'bowl', 'green_block': 'bin', 'blue_block': 'bin', 'purple_block': 'bin'} areas {'orange': 1552, 'apple': 1354, 'banana': 1221, 'green_block': 806, 'blue_block': 802, 'purple_block': 1264} floor_px {'bowl': 4962, 'bin': 5385}
+      truth: {'banana': [0.268, -0.069, 0.009]}
+seed 413: OK  5/6 placed, 10 steps, 0 failed, 0/0 nudges ok, done; 0 already true, 0 failed steps, 0 replans
+   seen: ['apple', 'banana', 'blue_block', 'green_block', 'orange', 'purple_block']
+      DISAGREE: perception True, truth not tidy: ['banana']
+      camera: table [('blue_block', [np.float64(0.174), np.float64(0.157)]), ('banana', [np.float64(0.273), np.float64(-0.089)])] contents {'bowl': [('fruit', 3095)], 'bin': [('wallet', 1847)]} placed {'orange': 'bowl', 'apple': 'bowl', 'purple_block': 'bin', 'green_block': 'bin', 'blue_block': 'bin'} areas {'orange': 1560, 'apple': 1335, 'banana': 1255, 'purple_block': 839, 'green_block': 826, 'blue_block': 1271} floor_px {'bowl': 4947, 'bin': 5411}
+      truth: {'banana': [0.278, -0.093, 0.009]}
+seed 414: OK  5/6 placed, 10 steps, 0 failed, 0/0 nudges ok, done; 0 already true, 0 failed steps, 0 replans
+   seen: ['apple', 'banana', 'blue_block', 'green_block', 'orange', 'purple_block']
+      DISAGREE: perception True, truth not tidy: ['banana']
+      camera: table [('green_block', [np.float64(0.175), np.float64(0.156)]), ('banana', [np.float64(0.274), np.float64(-0.073)])] contents {'bowl': [('orange', 2923)], 'bin': [('green_block', 1805)]} placed {'orange': 'bowl', 'apple': 'bowl', 'purple_block': 'bin', 'blue_block': 'bin', 'green_block': 'bin'} areas {'orange': 1546, 'apple': 1383, 'banana': 1233, 'purple_block': 810, 'blue_block': 761, 'green_block': 1265} floor_px {'bowl': 4395, 'bin': 5389}
+      truth: {'banana': [0.275, -0.079, 0.009]}
+seed 415: OK  5/6 placed, 10 steps, 0 failed, 0/0 nudges ok, done; 0 already true, 0 failed steps, 0 replans
+   seen: ['apple', 'banana', 'blue_block', 'green_block', 'orange', 'purple_block']
+      DISAGREE: perception True, truth not tidy: ['banana']
+      camera: table [('purple_block', [np.float64(0.175), np.float64(0.156)]), ('banana', [np.float64(0.291), np.float64(0.065)])] contents {'bowl': [('orange', 3018)], 'bin': [('purple_block', 1796)]} placed {'orange': 'bowl', 'apple': 'bowl', 'blue_block': 'bin', 'green_block': 'bin', 'purple_block': 'bin'} areas {'orange': 1559, 'apple': 1319, 'banana': 1236, 'blue_block': 814, 'green_block': 740, 'purple_block': 1257} floor_px {'bowl': 4451, 'bin': 5383}
+      truth: {'banana': [0.289, 0.069, 0.009]}
+seed 416: OK  5/6 placed, 10 steps, 0 failed, 0/0 nudges ok, done; 0 already true, 0 failed steps, 0 replans
+   seen: ['apple', 'banana', 'blue_block', 'green_block', 'orange', 'purple_block']
+      DISAGREE: perception True, truth not tidy: ['banana']
+      camera: table [('blue_block', [np.float64(0.175), np.float64(0.156)]), ('banana', [np.float64(0.172), np.float64(0.02)])] contents {'bowl': [('apple', 2900)], 'bin': [('blue_block', 1800)]} placed {'orange': 'bowl', 'apple': 'bowl', 'purple_block': 'bin', 'green_block': 'bin', 'blue_block': 'bin'} areas {'orange': 1576, 'apple': 1336, 'banana': 1225, 'purple_block': 869, 'green_block': 849, 'blue_block': 1262} floor_px {'bowl': 4254, 'bin': 5392}
+      truth: {'banana': [0.173, 0.015, 0.009]}
+seed 417: OK  5/6 placed, 10 steps, 0 failed, 0/0 nudges ok, done; 0 already true, 0 failed steps, 0 replans
+   seen: ['apple', 'banana', 'blue_block', 'green_block', 'orange', 'purple_block']
+seed 418: FAIL 4/6 placed, 15 steps, 3 failed, 1/1 nudges ok, 1 unmet: inside(purple_block, bin); 0 already true, 3 failed steps, 0 replans
+      pick(purple_block): failed COLLISION. purple_block: blocked by bowl_wall_0, obj_banana
+      pick(purple_block): failed IK_UNREACHABLE. purple_block: unreachable
+      pick(purple_block): failed IK_UNREACHABLE. purple_block: unreachable
+   seen: ['apple', 'banana', 'blue_block', 'green_block', 'orange', 'purple_block']
+      DISAGREE: perception True, truth not tidy: ['banana']
+      camera: table [('blue_block', [np.float64(0.176), np.float64(0.156)]), ('banana', [np.float64(0.27), np.float64(-0.07)])] contents {'bowl': [('apple', 3050)], 'bin': [('blue_block', 1809)]} placed {'orange': 'bowl', 'apple': 'bowl', 'purple_block': 'bin', 'green_block': 'bin', 'blue_block': 'bin'} areas {'orange': 1575, 'apple': 1339, 'banana': 1249, 'purple_block': 787, 'green_block': 754, 'blue_block': 1266} floor_px {'bowl': 4390, 'bin': 5377}
+      truth: {'banana': [0.273, -0.077, 0.009]}
+seed 419: OK  5/6 placed, 10 steps, 0 failed, 0/0 nudges ok, done; 0 already true, 0 failed steps, 0 replans
+   seen: ['apple', 'banana', 'blue_block', 'green_block', 'orange', 'purple_block']
+      DISAGREE: perception True, truth not tidy: ['banana']
+      camera: table [('blue_block', [np.float64(0.176), np.float64(0.156)]), ('banana', [np.float64(0.161), np.float64(0.013)])] contents {'bowl': [('fruit', 3168)], 'bin': [('blue_block', 1839)]} placed {'orange': 'bowl', 'apple': 'bowl', 'purple_block': 'bin', 'green_block': 'bin', 'blue_block': 'bin'} areas {'orange': 1556, 'apple': 1352, 'banana': 1212, 'purple_block': 830, 'green_block': 828, 'blue_block': 1273} floor_px {'bowl': 4479, 'bin': 5388}
+      truth: {'banana': [0.161, 0.007, 0.009]}
+seed 420: OK  5/6 placed, 15 steps, 2 failed, 1/1 nudges ok, done; 0 already true, 2 failed steps, 0 replans
+      pick(purple_block): failed COLLISION. purple_block: blocked by bowl_wall_0, obj_blue_block
+      pick(purple_block): failed GRASP_MISSED. in_gripper(purple_block)=false (1.00). purple_block was not lifted (roll error 0 deg, re-scan: not scanned)
+   seen: ['apple', 'banana', 'blue_block', 'green_block', 'orange', 'purple_block']
+seed 421: FAIL 4/6 placed, 29 steps, 12 failed, 0/3 nudges ok, 1 unmet: inside(orange, bowl); 0 already true, 12 failed steps, 0 replans
+      pick(orange): failed COLLISION. orange: blocked by bowl_wall_1, bowl_wall_2, obj_green_block
+      nudge(orange): failed COLLISION. cannot nudge orange: obj_green_block behind it
+      pick(orange): failed COLLISION. orange: blocked by bowl_wall_1, bowl_wall_2, obj_green_block
+      nudge(orange): failed COLLISION. cannot nudge orange: obj_green_block behind it
+      pick(orange): failed COLLISION. orange: blocked by bowl_wall_1, bowl_wall_2, obj_green_block
+      nudge(orange): failed SLIPPED. orange moved 48.0 cm, room 17 -> 358 mm, knocked over
+      pick(orange): failed NOT_DETECTED
+      pick(orange): failed NOT_DETECTED
+      pick(orange): failed NOT_DETECTED
+      pick(orange): failed NOT_DETECTED
+      pick(orange): failed NOT_DETECTED
+      pick(orange): failed NOT_DETECTED
+
+full tidy: 10/12 = 83%  95% CI [55%, 95%]   mean objects placed 4.8/6   (812 s wall)
+ground truth says tidy: 0/12; perception agrees with it on 2/12 episodes; ground-truth reads by skills: 1527
+episodes that needed a nudge: 3, of which fully tidied: 1; nudges 2/5 succeeded

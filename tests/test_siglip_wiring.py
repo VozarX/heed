@@ -70,3 +70,26 @@ def test_enrol_finds_every_seen_object():
         assert all(v[0].ndim == 3 and v[0].shape[2] == 3 and v[0].size > 0 for v in shots.values())
     finally:
         w.close()
+
+
+def test_config_footprints_match_what_the_camera_sees():
+    """The geometry gate trusts the config footprint; a visible shape far from it (the banana mesh vs its capsule) makes an object un-tidyable. Personal items are
+    exempt: glasses are a thin frame from above by design."""
+    from smartarm.perception.naming import footprint
+
+    cfg = novel_config()
+    w = SimWorld(cfg)
+    try:
+        for o in cfg["sim"]["objects"]:
+            if o["name"] in set(LabelSet.from_config(cfg).personal_items):
+                continue
+            w.reset(1, names=[])
+            w.put_object(o["name"], 0.20, 0.0, None, 0.7)
+            w.step(1.0)
+            t = GenericLocator(w).locate_all()
+            assert t, o["name"]
+            c = max((x.candidate for x in t), key=lambda c: c.length * c.width)
+            fl, fw = footprint(o)
+            assert 1 / 1.45 < c.length / fl < 1.45 and 1 / 1.45 < c.width / fw < 1.45, f"{o['name']}: config {fl*1000:.0f}x{fw*1000:.0f} mm, camera {c.length*1000:.0f}x{c.width*1000:.0f} mm"
+    finally:
+        w.close()

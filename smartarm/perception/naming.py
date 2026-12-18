@@ -51,7 +51,11 @@ class CropBackend(Protocol):
 
 
 def footprint(o: dict) -> tuple[float, float]:
-    """(length, width) in metres of the footprint an object of this config entry leaves on the table."""
+    """(length, width) in metres of the footprint an object of this config entry leaves on the table. `footprint: [length, width]` in the config overrides the
+    collision primitive for objects whose visible shape differs from it (the banana mesh is twice as wide as its capsule)."""
+    if o.get("footprint"):
+        a, b = sorted(o["footprint"], reverse=True)
+        return float(a), float(b)
     kind, sz = o.get("kind", "box"), o["size"]
     if kind == "sphere":
         return 2 * sz[0], 2 * sz[0]
