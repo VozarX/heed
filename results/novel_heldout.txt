@@ -1,0 +1,66 @@
+NOTE: seeds >= 1000 are the evaluation set. Do not change thresholds or rules after looking at these numbers.
+seed 1000: green_block:FNP  snack_box:FN-  notepad:F--  cloth:F--  extra candidates 0  table clear False
+seed 1001: blue_block:FNP  marker:FNP  card:F--  wallet:FN-  extra candidates 0  table clear False
+seed 1002: green_block:FNP  can:FNp  snack_box:F--  cloth:F--  extra candidates 0  table clear False
+seed 1003: purple_block:FNP  snack_box:FNP  lemon:FN-  earbuds_case:FN-  extra candidates 0  table clear False
+seed 1004: purple_block:FNP  lemon:FNP  card:FN-  cloth:F--  extra candidates 0  table clear False
+seed 1005: orange:FNP  can:F--  lemon:FNP  keys:FN-  extra candidates 0  table clear False
+seed 1006: purple_block:FNP  mug:FNP  lemon:FN-  cloth:F--  extra candidates 0  table clear False
+seed 1007: orange:FNP  notepad:F--  mug:FNP  glasses:FN-  extra candidates 2  table clear False
+seed 1008: blue_block:FNp  mug:FNP  card:FN-  cloth:F--  extra candidates 0  table clear False
+seed 1009: green_block:FNP  marker:FNP  can:F--  wallet:FN-  extra candidates 0  table clear False
+seed 1010: green_block:FNP  marker:FNP  snack_box:F--  cloth:F--  extra candidates 0  table clear False
+seed 1011: green_block:FNp  mug:FNP  notepad:F--  phone:FN-  extra candidates 0  table clear False
+seed 1012: green_block:FNP  notepad:F--  card:F--  cloth:F--  extra candidates 0  table clear False
+seed 1013: apple:FNP  can:F--  snack_box:F--  earbuds_case:FN-  extra candidates 0  table clear False
+seed 1014: orange:FNP  can:FNP  lemon:FNP  cloth:F--  extra candidates 0  table clear True
+seed 1015: green_block:FNP  marker:FNP  card:F--  glasses:FN-  extra candidates 2  table clear False
+seed 1016: orange:FNP  notepad:FNP  lemon:FNp  cloth:F--  extra candidates 0  table clear False
+seed 1017: banana:FNP  can:FN-  mug:FNP  earbuds_case:FN-  extra candidates 0  table clear False
+seed 1018: orange:FNP  notepad:F--  snack_box:FN-  cloth:F--  extra candidates 0  table clear False
+seed 1019: blue_block:FNP  marker:FNP  card:FN-  earbuds_case:FN-  extra candidates 0  table clear False
+seed 1020: orange:FNP  marker:FNP  card:FN-  cloth:F--  extra candidates 0  table clear False
+seed 1021: green_block:FNP  marker:FNP  notepad:F--  glasses:FN-  extra candidates 2  table clear False
+seed 1022: green_block:FNP  can:FNP  card:FN-  cloth:F--  extra candidates 0  table clear False
+seed 1023: banana:FNP  can:FNP  notepad:F--  phone:FN-  extra candidates 0  table clear False
+seed 1024: orange:FNP  snack_box:FN-  notepad:F--  cloth:F--  extra candidates 0  table clear False
+seed 1025: orange:FNP  card:FN-  mug:FNP  keys:FN-  extra candidates 0  table clear False
+seed 1026: apple:FNP  mug:FNP  marker:FNp  cloth:F--  extra candidates 0  table clear False
+seed 1027: orange:FNP  snack_box:FNP  marker:FNP  glasses:FN-  extra candidates 2  table clear True
+seed 1028: purple_block:FNP  can:FNP  notepad:F--  cloth:F--  extra candidates 0  table clear False
+seed 1029: blue_block:FNP  marker:FNP  notepad:F--  keys:FN-  extra candidates 0  table clear False
+
+120 object instances, namer=siglip, refine=none, 614 s
+tier  object        n | found            | label exact      | right destination | picked           | placed in goal
+A     apple         2 |   2/2   100.0% [34%, 100%] |   2/2   100.0% [34%, 100%] |   2/2   100.0% [34%, 100%] |   2/2   100.0% [34%, 100%] |   2/2   100.0% [34%, 100%]
+A     banana        2 |   2/2   100.0% [34%, 100%] |   2/2   100.0% [34%, 100%] |   2/2   100.0% [34%, 100%] |   2/2   100.0% [34%, 100%] |   2/2   100.0% [34%, 100%]
+A     blue_block    4 |   4/4   100.0% [51%, 100%] |   4/4   100.0% [51%, 100%] |   4/4   100.0% [51%, 100%] |   4/4   100.0% [51%, 100%] |   3/4    75.0% [30%, 95%]
+A     green_block   9 |   9/9   100.0% [70%, 100%] |   9/9   100.0% [70%, 100%] |   9/9   100.0% [70%, 100%] |   9/9   100.0% [70%, 100%] |   8/9    88.9% [56%, 98%]
+A     orange        9 |   9/9   100.0% [70%, 100%] |   9/9   100.0% [70%, 100%] |   9/9   100.0% [70%, 100%] |   9/9   100.0% [70%, 100%] |   9/9   100.0% [70%, 100%]
+A     purple_block  4 |   4/4   100.0% [51%, 100%] |   4/4   100.0% [51%, 100%] |   4/4   100.0% [51%, 100%] |   4/4   100.0% [51%, 100%] |   4/4   100.0% [51%, 100%]
+B     can           9 |   9/9   100.0% [70%, 100%] |   9/9   100.0% [70%, 100%] |   6/9    66.7% [35%, 88%] |   5/5   100.0% [57%, 100%] |   4/5    80.0% [38%, 96%]
+B     lemon         6 |   6/6   100.0% [61%, 100%] |   6/6   100.0% [61%, 100%] |   6/6   100.0% [61%, 100%] |   4/6    66.7% [30%, 90%] |   3/6    50.0% [19%, 81%]
+B     marker       10 |  10/10  100.0% [72%, 100%] |  10/10  100.0% [72%, 100%] |  10/10  100.0% [72%, 100%] |  10/10  100.0% [72%, 100%] |   9/10   90.0% [60%, 98%]
+B     mug           7 |   7/7   100.0% [65%, 100%] |   7/7   100.0% [65%, 100%] |   7/7   100.0% [65%, 100%] |   7/7   100.0% [65%, 100%] |   7/7   100.0% [65%, 100%]
+B     snack_box     8 |   8/8   100.0% [68%, 100%] |   8/8   100.0% [68%, 100%] |   5/8    62.5% [31%, 86%] |   2/5    40.0% [12%, 77%] |   2/5    40.0% [12%, 77%]
+C     card          9 |   9/9   100.0% [70%, 100%] |   0/9     0.0% [0%, 30%] |   6/9    66.7% [35%, 88%] |   0/6     0.0% [0%, 39%] |   0/6     0.0% [0%, 39%]
+C     notepad      11 |  11/11  100.0% [74%, 100%] |   5/11   45.5% [21%, 72%] |   1/11    9.1% [2%, 38%] |   1/1   100.0% [21%, 100%] |   1/1   100.0% [21%, 100%]
+D     cloth        15 |  15/15  100.0% [80%, 100%] |   0/15    0.0% [0%, 20%] |   0/15    0.0% [0%, 20%] |   -                |  -
+E     earbuds_case  4 |   4/4   100.0% [51%, 100%] |   0/4     0.0% [0%, 49%] |   4/4   100.0% [51%, 100%] |   -                |  -
+E     glasses       4 |   4/4   100.0% [51%, 100%] |   0/4     0.0% [0%, 49%] |   4/4   100.0% [51%, 100%] |   -                |  -
+E     keys          3 |   3/3   100.0% [44%, 100%] |   3/3   100.0% [44%, 100%] |   3/3   100.0% [44%, 100%] |   -                |  -
+E     phone         2 |   2/2   100.0% [34%, 100%] |   2/2   100.0% [34%, 100%] |   2/2   100.0% [34%, 100%] |   -                |  -
+E     wallet        2 |   2/2   100.0% [34%, 100%] |   2/2   100.0% [34%, 100%] |   2/2   100.0% [34%, 100%] |   -                |  -
+
+tier A: found  30/30  100.0% [89%, 100%]  right destination  30/30  100.0% [89%, 100%]  mean xy error 2.5 mm
+tier B: found  40/40  100.0% [91%, 100%]  right destination  34/40   85.0% [71%, 93%]  mean xy error 2.3 mm
+tier C: found  20/20  100.0% [84%, 100%]  right destination   7/20   35.0% [18%, 57%]  mean xy error 0.8 mm
+tier D: found  15/15  100.0% [80%, 100%]  right destination   0/15    0.0% [0%, 20%]  mean xy error 6.9 mm
+tier E: found  15/15  100.0% [80%, 100%]  right destination  15/15  100.0% [80%, 100%]  mean xy error 1.5 mm
+
+personal items (15): recognised   7/15   46.7% [25%, 70%]  left or asked  15/15  100.0% [80%, 100%]  labelled tidy (the dangerous case) 0  moved >= 15 mm 0
+   personal items labelled tidy or moved >= 15 mm: 0/15, 95% upper bound 20.4% (Wilson)
+touchable objects (90): tidy 71, asked 19, left 0
+
+table clear (touchables in their containers, distractors untouched; cloth excluded):   2/30    6.7% [2%, 21%] layouts
+extra candidates on nothing: 8 over 30 layouts
