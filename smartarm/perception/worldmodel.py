@@ -53,6 +53,10 @@ class WorldModel:
         self._snap_time = None
         self.scans = 0
         self.floor_px: dict[str, int] = {}
+        # 2.2.1: where and how tall each object was seen standing alone on the table, and what was stacked on what
+        self.top: dict[str, float] = {}
+        self.xy: dict[str, np.ndarray] = {}
+        self.stack: dict[str, str] = {}
 
     # ---- looking ------------------------------------------------------------------------
     def snapshot(self):
@@ -67,6 +71,8 @@ class WorldModel:
         for c in cands:
             if c.label and c.label != "unknown":
                 self.area[c.label] = float(c.mask.sum())
+                if c.label not in self.stack and c.label not in self.stack.values():   # a merged stack is not one object's height
+                    self.top[c.label], self.xy[c.label] = float(c.top_z), np.asarray(c.centroid[:2], float)
         contents = {name: self._contents(frame, name) for name in self.world.containers}
         self._snap, self._snap_time = (frame, cands, contents), self.world.data.time
         return self._snap
@@ -130,6 +136,62 @@ class WorldModel:
         self._snap = None
         ok, _ = self.holds_inside(obj, container)
         return ok          # the memory stays: a piece that rests on the rim may drop out of sight (fixture volume) and still be in it
+
+
+    # ---- 2.2.1: on, in_region, aligned ------------------------------------------------------------------------------
+    def _seen(self, obj: str):
+        _frame, table, _contents = self.snapshot()
+        return [c for c in table if c.label == obj]
+
+    def holds_in_region(self, obj: str, region: str) -> tuple[bool, float]:
+        x0, x1, y0, y1 = self.world.regions[region]
+        mine = self._seen(obj)
+        if not mine:
+            return False, 0.5                                      # not on the table: in a container, held, or not found
+        return all(x0 <= c.centroid[0] <= x1 and y0 <= c.centroid[1] <= y1 for c in mine), 0.9
+
+    def holds_at(self, obj: str, xy, tol: float = 0.015) -> tuple[bool, float]:
+        mine = self._seen(obj)
+        if not mine:
+            return False, 0.5
+        return bool(min(np.linalg.norm(c.centroid[:2] - np.asarray(xy)) for c in mine) < tol), 0.9
+
+    def holds_aligned(self, objs, axis: str) -> tuple[bool, float]:
+        from ..core.relations import aligned_ok
+        pts = []
+        for o in objs:
+            mine = self._seen(o)
+            if not mine:
+                return False, 0.5
+            pts.append(mine[0].centroid[:2])
+        return aligned_ok(pts, axis), 0.9
+
+    def _chain(self, obj: str) -> list:
+        chain = [obj]
+        while chain[-1] in self.stack and self.stack[chain[-1]] != "table":
+            chain.append(self.stack[chain[-1]])
+        return chain                                               # obj, what it sits on, ... down to the base
+
+    def holds_on(self, obj: str, below: str) -> tuple[bool, float]:
+        self.snapshot()                                            # every look also records how tall each object stands alone
+        if below == "table":
+            return (obj not in self.stack and bool(self._seen(obj))), 0.8
+        if self.stack.get(obj) != below:
+            return False, 0.8                                      # nothing was ever stacked there
+        chain = self._chain(obj)
+        base = chain[-1]
+        need = sum(self.top.get(o, 0.0) for o in chain)            # height the stack must reach
+        if base not in self.xy or need <= 0:
+            return False, 0.3
+        _frame, table, _contents = self.snapshot()
+        near = [c for c in table if np.linalg.norm(c.centroid[:2] - self.xy[base]) < 0.03]
+        return any(c.top_z >= need - 0.012 for c in near), 0.8
+
+    def confirm_on(self, obj: str, below: str) -> bool:
+        """After a release onto `below`: remember the stack, look again, and say whether it stands at the right height."""
+        self.stack[obj] = below
+        self._snap = None
+        return self.holds_on(obj, below)[0]
 
 
 class PerceptionState:

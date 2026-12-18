@@ -1,0 +1,280 @@
+"""place_on, place_at and push_to: the skills behind the relations `on`, `in_region`, `aligned` (row 2.2.1).
+
+Mixed into ClassicalSkills. They reuse its kinematics, carry path and verification, and never change `place`, so the
+Phase 1 tidy results stay as they were. Everything they need to know about other objects comes from `plan_locate`
+(the camera in perception mode, ground truth in the simulator otherwise).
+"""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+
+from smartarm.core import FailureCode, SkillResult, Status
+from smartarm.core.relations import FIXED_OBJECT_TARGET
+
+
+class PlacingMixin:
+    drop_gap = 0.006          # fingertip height above the surface when the jaws open on a stack or the table (m)
+    spot_margin = 0.008       # free space wanted around a spot for the open jaws, besides the object itself (m)
+    line_spacing = 0.055      # centre-to-centre spacing of an aligned row (m)
+    line_origin = {"x": (0.17, 0.0), "y": (0.25, -0.12)}   # first spot of a row along x / along y (table coordinates)
+    hand_offset = np.zeros(2)  # set by _held_ready
+    push_hold = 0.012         # how far past the goal edge a pushed object may stop (m)
+
+    # ---- helpers ----------------------------------------------------------------------------------------------------
+    def _others(self, name: str) -> list:
+        """(centre, radius) of every other object on the table, from what the system currently sees."""
+        out = []
+        for other, o in self.world.object_cfg.items():
+            if other == name:
+                continue
+            e = self.plan_locate(other)
+            if e is not None:
+                out.append((np.asarray(e.position[:2], float), float(o["_extent"])))
+        return out
+
+    def _held_ready(self, args: dict, skill: str):
+        """(est, pre, None) when something is in the gripper, else (None, None, a failed SkillResult)."""
+        if self.held is None:
+            return None, None, SkillResult.fail(skill, args, FailureCode.ERROR, Status.ABORTED, visual_diff="nothing is in the gripper")
+        name = self.held.name
+        if self.perception_only:
+            in_hand = bool(self.arm.get_joint_state().position[5] > self.arm.gripper_closed + 0.05)
+        else:
+            now = self.locate(name)
+            in_hand = bool(now is not None and np.linalg.norm(now.position - self._tip()) < 0.05)
+        pre = {f"in_gripper({name})": (in_hand, 1.0)}
+        # where the object sits relative to the fingertips: aim the object, not the fingertips, at the target. The overhead camera
+        # cannot see a held object, but the fixed pad pushes it half its width along the jaw direction (measured: 14.9 mm for a
+        # 15 mm block, 21.4 mm for the apple, 24.0 mm for the orange, perpendicular offset under 0.5 mm over 60 grasps)
+        if not self.perception_only and in_hand:
+            self.hand_offset = np.asarray(now.position[:2]) - self._tip()[:2]
+        elif self.last_az is not None:
+            self.hand_offset = self.held.half_width * np.array([math.cos(self.last_az), math.sin(self.last_az)])
+        else:
+            self.hand_offset = np.zeros(2)
+        if not in_hand:
+            self.held = None
+            return None, None, SkillResult.fail(skill, args, FailureCode.SLIPPED, pre=pre, visual_diff=f"{name} left the gripper on the way")
+        return self.held, pre, None
+
+    def _release_over(self, args: dict, skill: str, xy, z_release: float, pre: dict, t0: float):
+        """Carry the held object over xy (where the OBJECT should end up), lower the fingertips to z_release, open, retreat.
+        Returns a failed SkillResult or None."""
+        arm = self.arm
+        xy = np.asarray(xy, float)
+        tip_xy = xy - self.hand_offset
+        z_hover = z_release + 0.05
+        self.last_tilt = 0.0
+        self.kin.roll = float(arm.get_joint_targets()[4])
+        sol = self.kin.solve_top_down(np.array([*tip_xy, z_hover]))
+        if self.last_az is not None and sol is not None:
+            # turn the wrist so the jaws point the way they did at the grasp: the object sits against the fixed pad, so its offset
+            # from the fingertips (hand_offset) only holds in that orientation
+            for _ in range(2):
+                self.kin.roll, _err = self.kin.roll_for_azimuth(sol[0], [self.last_az], near=self.kin.roll, signed=True)
+                sol = self.kin.solve_top_down(np.array([*tip_xy, z_hover]))
+                if sol is None:
+                    break
+        if sol is None or sol[1] > self.max_tilt:
+            return SkillResult.fail(skill, args, FailureCode.IK_UNREACHABLE, pre=pre, visual_diff=f"cannot hover over ({xy[0]:.2f}, {xy[1]:.2f})")
+        q_hover, roll = sol[0], self.kin.roll
+        arm.move_to_joints(self._full(q_hover, roll, False))
+        if not self.perception_only and self.held is not None:    # the object shifts in the jaws on the way: measure again and correct
+            now = self.locate(self.held.name)
+            if now is not None:
+                fix = xy - (np.asarray(now.position[:2]) - self._tip()[:2]) - tip_xy
+                if 0.002 < np.linalg.norm(fix) < 0.03:
+                    tip_xy = tip_xy + fix
+                    over = self._line(q_hover, [*self._tip()[:2] , z_hover], [*tip_xy, z_hover])
+                    if over is not None:
+                        arm.follow_path([self._full(q, roll, False) for q in over], duration=0.4)
+                        q_hover = over[-1]
+        down = self._line(q_hover, [*tip_xy, z_hover], [*tip_xy, z_release])
+        if down is None:
+            return SkillResult.fail(skill, args, FailureCode.IK_UNREACHABLE, pre=pre, visual_diff=f"no path down at ({xy[0]:.2f}, {xy[1]:.2f})")
+        arm.follow_path([self._full(q, roll, False) for q in down], duration=0.8)
+        arm.set_gripper(1.0, 0.5)
+        arm.wait(0.8)
+        arm.follow_path([self._full(q, roll, True) for q in [*down[::-1], q_hover]], duration=1.0)
+        self.held = None
+        arm.wait(0.3)
+        return None
+
+    def _finish(self, skill, args, ok: bool, post: dict, pre: dict, t0: float, good: str, bad: str, code=FailureCode.PLACED_OUTSIDE):
+        common = dict(pre=pre, post=post, duration=self.world.data.time - t0)
+        if ok:
+            return SkillResult.ok(skill, args, visual_diff=good, **common)
+        return SkillResult.fail(skill, args, code, visual_diff=bad, **common)
+
+    # ---- place_on: release just above the top of the object below ---------------------------------------------------
+    def place_on(self, args: dict) -> SkillResult:
+        target = args["target"]
+        t0 = self.world.data.time
+        held, pre, failed = self._held_ready(args, "place_on")
+        if failed:
+            return failed
+        name = held.name
+        if target == FIXED_OBJECT_TARGET:
+            return SkillResult.fail("place_on", args, FailureCode.ERROR, Status.ABORTED, pre=pre,
+                                    visual_diff='use place_at for "table" (place_on needs an object below)')
+        below = self.plan_locate(target)
+        if below is None:
+            return SkillResult.fail("place_on", args, FailureCode.NOT_DETECTED, pre={**pre, f"visible({target})": (False, 1.0)})
+        top = below.position[2] + below.half_height
+        z_release = top + held.half_height + self.drop_gap
+        err = self._release_over(args, "place_on", below.position[:2], z_release, pre, t0)
+        if err:
+            return err
+        rel_key = f"on({name}, {target})"
+        if self.world_model is not None:
+            self.recover({})
+            ok = self.world_model.confirm_on(name, target)
+        else:
+            from smartarm.core import Relation, check_truth
+            ok = check_truth(Relation("on", name, target), self.world)[0]
+        return self._finish("place_on", args, ok, {rel_key: (bool(ok), 1.0)}, pre, t0,
+                            f"{name} is on {target}", f"{name} did not stay on {target}")
+
+    # ---- place_at: a free spot in a region, or a slot on a line -----------------------------------------------------
+    def _region_spots(self, region: str, own: float, others: list) -> list:
+        """Free spots inside the region, best first (most room, then nearest the middle of the arm's reach)."""
+        x0, x1, y0, y1 = self.world.regions[region]
+        spots = []
+        for x in np.arange(x0 + own + 0.005, x1 - own, 0.02):
+            for y in np.arange(y0 + own + 0.005, y1 - own, 0.02):
+                if not self.in_reach(np.array([x, y])):
+                    continue
+                gap = self._free_gap(np.array([x, y]), own, others)
+                if gap >= self.spot_margin:
+                    spots.append((min(gap, 0.05), -math.hypot(x - 0.2, y), np.array([x, y])))
+        spots.sort(key=lambda s: (-s[0], -s[1]))
+        return [s[2] for s in spots]
+
+    def line_spot(self, align: dict) -> np.ndarray:
+        """Where item `index` of an aligned row goes: a fixed line, so the items are placed independently of each other."""
+        ox, oy = self.line_origin[align["axis"]]
+        k = align["index"] * self.line_spacing
+        return np.array([ox + k, oy]) if align["axis"] == "x" else np.array([ox, oy + k])
+
+    def place_at(self, args: dict) -> SkillResult:
+        t0 = self.world.data.time
+        held, pre, failed = self._held_ready(args, "place_at")
+        if failed:
+            return failed
+        name = held.name
+        own = self.world.object_cfg[name]["_extent"]
+        others = self._others(name)
+        if "align" in args:
+            spot = self.line_spot(args["align"])
+            spots = [spot] if self._free_gap(spot, own, others) >= 0.004 else []
+            where = f"slot {args['align']['index']} of the {args['align']['axis']} row"
+        elif "region" in args:
+            region = args["region"]
+            if region not in self.world.regions:
+                return SkillResult.fail("place_at", args, FailureCode.ERROR, Status.ABORTED, pre=pre, visual_diff=f"unknown region {region}")
+            spots = self._region_spots(region, own, others)
+            where = f"the {region}"
+        else:
+            return SkillResult.fail("place_at", args, FailureCode.ERROR, Status.ABORTED, pre=pre, visual_diff='place_at needs "region" or "align"')
+        if not spots:
+            return SkillResult.fail("place_at", args, FailureCode.COLLISION, pre=pre, visual_diff=f"no free spot for {name} in {where}")
+        z_release = self.world.object_cfg[name]["_rest_z"] + self.drop_gap
+        err = None
+        for spot in spots[:6]:
+            err = self._release_over(args, "place_at", spot, z_release, pre, t0)
+            if err is None:
+                break
+            if self.held is None:
+                break
+        if err:
+            return err
+        if self.world_model is not None:
+            self.recover({})
+        ok = self._at_spot(name, spot, args)
+        return self._finish("place_at", args, ok, {f"at({name}, {where})": (bool(ok), 1.0)}, pre, t0,
+                            f"{name} is in {where}", f"{name} is not in {where}")
+
+    def _at_spot(self, name: str, spot, args: dict) -> bool:
+        if self.world_model is not None:
+            if "align" in args:
+                return self.world_model.holds_at(name, spot, 0.015)[0]
+            return self.world_model.holds_in_region(name, args["region"])[0]
+        est = self.locate(name)
+        if est is None:
+            return False
+        if "align" in args:
+            return bool(np.linalg.norm(est.position[:2] - spot) < 0.015)
+        x0, x1, y0, y1 = self.world.regions[args["region"]]
+        p = est.position
+        return bool(x0 <= p[0] <= x1 and y0 <= p[1] <= y1 and p[2] - est.resting_z < 0.01)
+
+    # ---- push_to: slide a flat or hard-to-grasp object into a region ------------------------------------------------
+    def push_to(self, args: dict) -> SkillResult:
+        name, region = args["object"], args["region"]
+        arm, t0 = self.arm, self.world.data.time
+        if region not in self.world.regions:
+            return SkillResult.fail("push_to", args, FailureCode.ERROR, Status.ABORTED, visual_diff=f"unknown region {region}")
+        est = self.plan_locate(name)
+        if est is None:
+            return SkillResult.fail("push_to", args, FailureCode.NOT_DETECTED)
+        p = est.position[:2].copy()
+        x0, x1, y0, y1 = self.world.regions[region]
+        inset = est.half_width + self.push_hold
+        goal = np.array([np.clip(p[0], x0 + inset, x1 - inset), np.clip(p[1], y0 + inset, y1 - inset)])
+        dist = float(np.linalg.norm(goal - p))
+        if dist < 0.005:
+            return SkillResult.ok("push_to", args, visual_diff=f"{name} is already in the {region}", pose_before=list(est.position))
+        d = (goal - p) / dist
+        z = self.jaw_clearance + 0.004
+        back = est.half_width + 0.007 + 0.008
+        a = math.atan2(d[1], d[0])
+        start, end = p - back * d, goal - (back - 0.008) * d
+        roll, sol = 0.0, None
+        for _ in range(2):                                   # paddle face across the push direction
+            self.kin.roll = roll
+            sol = self.kin.solve_top_down(np.array([*start, z + self.hover]))
+            if sol is None:
+                break
+            roll, _err = self.kin.roll_for_azimuth(sol[0], [a + math.pi / 2])
+        fail = lambda why, code=FailureCode.IK_UNREACHABLE: SkillResult.fail(   # noqa: E731
+            "push_to", args, code, pose_before=list(est.position), duration=self.world.data.time - t0, visual_diff=why)
+        if sol is None:
+            return fail(f"cannot reach behind {name}")
+        self.kin.roll = roll
+        sol = self.kin.solve_top_down(np.array([*start, z + self.hover]))
+        if sol is None or sol[1] > self.max_tilt:
+            return fail(f"cannot reach behind {name}")
+        down = self._line(sol[0], [*start, z + self.hover], [*start, z])
+        sweep = None if down is None else self._line(down[-1], [*start, z], [*end, z])
+        if sweep is None:
+            return fail(f"no straight sweep to the {region}")
+        hit = self._pads_hit(down[-1], roll, self.arm.gripper_closed, name)
+        if hit:
+            return fail(f"{hit} is behind {name}", FailureCode.COLLISION)
+        arm.set_gripper(0.0, 0.3)
+        arm.move_to_joints(self._full(sol[0], roll, False))
+        arm.follow_path([self._full(q, roll, False) for q in down], duration=1.0)
+        arm.follow_path([self._full(q, roll, False) for q in sweep], duration=max(1.6, 8 * dist))
+        arm.wait(0.3)
+        up = self._line(sweep[-1], [*end, z], [*end, z + self.hover])
+        if up is not None:
+            arm.follow_path([self._full(q, roll, False) for q in up], duration=0.8)
+        arm.wait(0.3)
+        if self.world_model is not None:
+            self.recover({})
+            ok = self.world_model.holds_in_region(name, region)[0]
+            after = None
+        else:
+            after = self.locate(name)
+            ok = after is not None and bool(x0 <= after.position[0] <= x1 and y0 <= after.position[1] <= y1)
+        common = dict(pose_before=list(est.position), pose_after=None if after is None else list(after.position),
+                      post={f"in_region({name}, {region})": (bool(ok), 1.0)}, duration=self.world.data.time - t0)
+        if ok:
+            return SkillResult.ok("push_to", args, visual_diff=f"pushed {name} into the {region}", **common)
+        if not args.get("_again"):      # a light flat object sometimes slides short of the goal: look again and sweep once more
+            second = self.push_to({**args, "_again": True})
+            second.attempts = 2
+            return second
+        return SkillResult.fail("push_to", args, FailureCode.PLACED_OUTSIDE, visual_diff=f"{name} did not reach the {region}", **common)

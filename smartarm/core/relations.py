@@ -132,6 +132,18 @@ def camera_inside(rel: Relation, model):
     return model.holds_inside(rel.obj, rel.to)
 
 
+def camera_on(rel: Relation, model):
+    return model.holds_on(rel.obj, rel.to)
+
+
+def camera_in_region(rel: Relation, model):
+    return model.holds_in_region(rel.obj, rel.to)
+
+
+def camera_aligned(rel: Relation, model):
+    return model.holds_aligned(rel.objs, rel.axis)
+
+
 def camera_unknown(rel: Relation, model):
     """No camera check yet for this relation (they arrive with the skills that need them, rows 2.2.1 and 4.2)."""
     return False, 0.0
@@ -234,13 +246,13 @@ _register(RelationSpec("inside", ("obj", "to"), ("pick", "place"), 1,
                        _v_inside, _d_inside, truth_inside, camera_inside, _pair_key))
 _register(RelationSpec("on", ("obj", "to"), ("pick", "place_on"), 2,
                        'obj rests on top of another object, or on the "table" (to = object name or "table")',
-                       _v_on, _d_on, truth_on, camera_unknown, _pair_key))
+                       _v_on, _d_on, truth_on, camera_on, _pair_key))
 _register(RelationSpec("in_region", ("obj", "to"), ("pick", "place_at"), 2,
                        "obj's centre lies in a named table region (to = region name)",
-                       _v_in_region, _d_in_region, truth_in_region, camera_unknown, _pair_key))
+                       _v_in_region, _d_in_region, truth_in_region, camera_in_region, _pair_key))
 _register(RelationSpec("aligned", ("objs", "axis"), ("pick", "place_at"), 2,
                        'objs sit on one line parallel to axis ("x" or "y"), in the listed order, increasing along the axis',
-                       _v_aligned, _d_aligned, truth_aligned, camera_unknown,
+                       _v_aligned, _d_aligned, truth_aligned, camera_aligned,
                        lambda r: f"aligned({', '.join(r.objs)}; {r.axis})"))
 _register(RelationSpec("state", ("obj", "value"), ("pull", "push"), 3,
                        'a drawer or lid is "open" or "closed" (obj = the fixture)',

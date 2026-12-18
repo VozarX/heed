@@ -11,12 +11,13 @@ import mujoco
 import numpy as np
 
 from smartarm.core import FailureCode, SkillResult, Status
+from smartarm.skills.placing import PlacingMixin
 from smartarm.skills.push import PushMixin
 from smartarm.kinematics import ArmKinematics
 from smartarm.skills.ground_truth import GroundTruthLocator, ObjectEstimate
 
 
-class ClassicalSkills(PushMixin):
+class ClassicalSkills(PlacingMixin, PushMixin):
     # True: when something lies at the bin's centre, release over the emptiest spot instead. Off by default: it helped the large novel objects a
     # little (placed 22 -> 24 of 28) but broke hero-task episodes (seed 404: the third block missed the bin 3 times; the old centre drop, onto
     # the blocks already there, always worked). The bin is simply small for a mug or a can; see docs/perception_v2_plan.md.
@@ -551,7 +552,8 @@ class ClassicalSkills(PushMixin):
         return SkillResult.ok("recover", args, duration=self.world.data.time - t0)
 
     def as_dict(self) -> dict:
-        d = {"pick": self.pick, "place": self.place, "recover": self.recover, "nudge": self.nudge}
+        d = {"pick": self.pick, "place": self.place, "recover": self.recover, "nudge": self.nudge,
+             "place_on": self.place_on, "place_at": self.place_at, "push_to": self.push_to}
         if hasattr(self, "separate"):
             d["separate"] = self.separate
         return d
