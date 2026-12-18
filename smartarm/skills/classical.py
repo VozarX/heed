@@ -123,12 +123,23 @@ class ClassicalSkills(PushMixin):
                     return m.body(m.geom_bodyid[b]).name if m.geom_bodyid[b] else (m.geom(b).name or "table")
         return ""
 
+    def _target_body(self, est: ObjectEstimate) -> str:
+        """The object the pads are allowed to touch. A perception label that is not an object name (a category such as 'paper_1', or 'unknown_2') has no body, so use the
+        object lying closest to the estimate in the plane (sim collision check only; it never decides what is picked)."""
+        m = self.world.model
+        if est.name and mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, f"obj_{est.name}") >= 0:
+            return est.name
+        poses = self.world.object_poses()
+        near = min(poses, key=lambda n: float(np.linalg.norm(poses[n].position[:2] - est.position[:2])))
+        return near if np.linalg.norm(poses[near].position[:2] - est.position[:2]) < 0.04 else ""
+
     def _pad_collision(self, q4, roll, est: ObjectEstimate) -> str:
         """Would the open jaws, or the jaws closing onto the object, hit anything else at this grasp pose?"""
         q_open = self.arm.gripper_closed + self._opening_for(est) * (self.arm.gripper_open - self.arm.gripper_closed)
         q_obj = 0.3 + (2000 * est.half_width - 38.0) / 70.0
+        target = self._target_body(est)
         for g in np.linspace(q_open, max(q_obj, self.arm.gripper_closed), 6):
-            hit = self._pads_hit(q4, roll, g, est.name)
+            hit = self._pads_hit(q4, roll, g, target)
             if hit:
                 return hit
         return ""

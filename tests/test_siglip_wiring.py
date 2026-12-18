@@ -93,3 +93,25 @@ def test_config_footprints_match_what_the_camera_sees():
             assert 1 / 1.45 < c.length / fl < 1.45 and 1 / 1.45 < c.width / fw < 1.45, f"{o['name']}: config {fl*1000:.0f}x{fw*1000:.0f} mm, camera {c.length*1000:.0f}x{c.width*1000:.0f} mm"
     finally:
         w.close()
+
+
+def test_pick_target_with_a_category_label_has_a_body_to_exclude():
+    """A candidate the namer called 'paper_1' used to crash the pad-collision check (no body obj_paper_1)."""
+    from smartarm.skills.ground_truth import ObjectEstimate
+    from smartarm.skills import ClassicalSkills
+
+    cfg = novel_config()
+    w = SimWorld(cfg)
+    try:
+        w.reset(1, names=[])
+        w.put_object("notepad", 0.20, 0.0, None, 0.0)
+        w.step(1.0)
+        sk = ClassicalSkills.__new__(ClassicalSkills)
+        sk.world = w
+        pos = w.object_poses()["notepad"].position
+        mk = lambda name, p: ObjectEstimate(name=name, position=p, yaw=0.0, kind="generic", half_height=0.005, resting_z=0.005, half_width=0.04)
+        assert sk._target_body(mk("paper_1", pos)) == "notepad"
+        assert sk._target_body(mk("notepad", pos)) == "notepad"
+        assert sk._target_body(mk("paper_1", pos + np.array([0.2, 0.2, 0]))) == ""
+    finally:
+        w.close()
