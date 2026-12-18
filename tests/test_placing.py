@@ -110,7 +110,7 @@ def test_aligned_row_along_x(rig, seed):
 def test_line_spots_are_reachable_and_apart(rig):
     _arm, sk = rig
     for axis in ("x", "y"):
-        spots = [sk.line_spot({"axis": axis, "index": k}) for k in range(3)]
+        spots = [sk.line_spot({"axis": axis, "index": k, "objs": ["a", "b", "c"]}, "blue_block") for k in range(3)]
         assert all(sk.in_reach(s) for s in spots), (axis, spots)
         assert all(np.linalg.norm(a - b) >= 0.05 for a, b in zip(spots, spots[1:]))
 

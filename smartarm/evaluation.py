@@ -166,8 +166,9 @@ def _camera_stack(arm, world, perception: dict):
     from .skills import ClassicalSkills
 
     namer = _namer_for(world, perception)
-    by_label = lambda: GenericLocator(world, namer=namer, by_label=True, use_reference=False)
-    sk = ClassicalSkills(arm, plan_locate=by_label(), scanner=GenericLocator(world, use_reference=False), perception_only=True)
+    ref = bool(perception.get("use_reference", False))   # an RGB photo of the empty table: needed to see a 1.5 mm card (S8 T5), off for the hero task
+    by_label = lambda: GenericLocator(world, namer=namer, by_label=True, use_reference=ref)
+    sk = ClassicalSkills(arm, plan_locate=by_label(), scanner=GenericLocator(world, use_reference=ref), perception_only=True)
     model = WorldModel(world, by_label(), look=lambda: sk.recover({}))
     sk.world_model = model
     return sk, model, Executive(sk.as_dict(), PerceptionState(model))

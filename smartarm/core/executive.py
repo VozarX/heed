@@ -48,12 +48,14 @@ class Executive:
         max_attempts: int = 3,
         max_replans: int = 2,
         recoveries: Mapping[FailureCode, str] | None = None,
+        flat_objects=(),
     ):
         self.skills = dict(skills)
         self.state = state
         self.replanner = replanner
         self.max_attempts = max_attempts
         self.max_replans = max_replans
+        self.flat = frozenset(flat_objects)   # objects pushed, not picked (a card): in_region goals use push_to for them
         # failure code -> skill that may fix the cause; it gets the failed step's args. If it succeeds the
         # step is tried again even when its failure code is not retryable on its own. Add skills here as
         # the library grows (re-detect, re-grasp, ...); missing skills are simply skipped.
@@ -74,7 +76,7 @@ class Executive:
     # ---- one relation -------------------------------------------------------------------
     def _achieve(self, relation: Relation, report: Report) -> tuple[bool, list]:
         failures: list = []
-        missing = [name for name, _ in decompose(relation) if name not in self.skills]
+        missing = [name for name, _ in decompose(relation, self.flat) if name not in self.skills]
         if missing:   # say so plainly instead of trying: the planner can tell the person "I can't do that yet"
             result = SkillResult.fail(
                 "plan", {"relation": relation.key()}, FailureCode.NO_SKILL, Status.ABORTED,
@@ -84,7 +86,7 @@ class Executive:
             return False, [result]
         for attempt in range(1, self.max_attempts + 1):
             failed = None
-            for name, args in decompose(relation):
+            for name, args in decompose(relation, self.flat):
                 result = self._call(name, args)
                 result.attempts = attempt
                 report.results.append(result)
@@ -105,7 +107,7 @@ class Executive:
             if "recover" in self.skills:  # e.g. open the gripper and go home so the camera sees the table
                 report.results.append(self._call("recover", {}))
             fix = self.recoveries.get(failed.failure_code)
-            if fix in self.skills and attempt < self.max_attempts:
+            if fix in self.skills and attempt < self.max_attempts and "object" in failed.args:   # nudge and friends act on one object
                 fixed = self._call(fix, dict(failed.args))
                 fixed.attempts = attempt
                 report.results.append(fixed)

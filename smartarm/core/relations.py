@@ -265,10 +265,13 @@ _register(RelationSpec("poured_into", ("obj", "to"), ("pour",), 3,
 RELATIONS = tuple(REGISTRY)
 
 
-def decompose(relation: Relation) -> list:
+def decompose(relation: Relation, flat=()) -> list:
+    """Skill calls for a relation. `flat` names objects too thin to grasp (a card): they are pushed into a region instead of picked."""
     spec = REGISTRY.get(relation.rel)
     if spec is None:
         raise ValueError(f"cannot decompose {relation.key()}")
+    if relation.rel == "in_region" and relation.obj in flat:
+        return [("push_to", {"object": relation.obj, "region": relation.to})]
     return spec.decompose(relation)
 
 

@@ -152,11 +152,38 @@ class PlacingMixin:
         spots.sort(key=lambda s: (-s[0], -s[1]))
         return [s[2] for s in spots]
 
-    def line_spot(self, align: dict) -> np.ndarray:
-        """Where item `index` of an aligned row goes: a fixed line, so the items are placed independently of each other."""
-        ox, oy = self.line_origin[align["axis"]]
+    def line_spot(self, align: dict, name: str = "") -> np.ndarray:
+        """Where item `index` of an aligned row goes. The line is chosen with item 0, among lines whose slots all lie in the arm's reach and
+        clear of every object and container (best clearance wins, then closest to the table's middle), and kept for the rest of the row."""
+        if "_lines" not in self.__dict__:
+            self._lines = {}                                  # (axis, objs) -> chosen row origin
+        key = (align["axis"], tuple(align.get("objs", ())))
+        if align["index"] == 0 or key not in self._lines:
+            self._lines[key] = self._choose_line(align["axis"], tuple(align.get("objs", ())) or (name,) * (align["index"] + 1), name)
+        ox, oy = self._lines[key]
         k = align["index"] * self.line_spacing
         return np.array([ox + k, oy]) if align["axis"] == "x" else np.array([ox, oy + k])
+
+    def _choose_line(self, axis: str, objs: tuple, name: str) -> tuple:
+        """Best row origin: every slot in the arm's reach, then the most clearance from all objects and containers (the row's own objects
+        count too: one lying in a slot blocks it until it is moved), then closest to the middle of the table."""
+        n = len(objs)
+        own = self.world.object_cfg[name]["_extent"] if name else 0.025
+        others = self._others(name)
+        if axis == "x":
+            origins = [(x, y) for x in (0.17, 0.19, 0.21) for y in np.linspace(-0.12, 0.12, 9)]
+        else:
+            origins = [(x, y) for x in (0.19, 0.22, 0.25) for y in np.linspace(-0.12, 0.0, 7)]
+        best, best_score = self.line_origin[axis], -np.inf
+        for ox, oy in origins:
+            spots = [np.array([ox + k * self.line_spacing, oy]) if axis == "x" else np.array([ox, oy + k * self.line_spacing]) for k in range(n)]
+            if not all(self.in_reach(s) for s in spots):
+                continue
+            gap = min(self._free_gap(s, own, others) for s in spots)
+            score = min(gap, 0.04) - 0.1 * abs(oy if axis == "x" else ox - 0.22)
+            if score > best_score:
+                best, best_score = (float(ox), float(oy)), score
+        return best
 
     def place_at(self, args: dict) -> SkillResult:
         t0 = self.world.data.time
@@ -167,7 +194,7 @@ class PlacingMixin:
         own = self.world.object_cfg[name]["_extent"]
         others = self._others(name)
         if "align" in args:
-            spot = self.line_spot(args["align"])
+            spot = self.line_spot(args["align"], name)
             spots = [spot] if self._free_gap(spot, own, others) >= 0.004 else []
             where = f"slot {args['align']['index']} of the {args['align']['axis']} row"
         elif "region" in args:
