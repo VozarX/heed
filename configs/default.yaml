@@ -77,6 +77,10 @@ naming:
   min_share: 0.3                 # a label needs this share of the candidate's softmax over all labels, else the candidate is `unknown`
   unknown_policy: ask            # ask | leave | bin: a candidate nobody can name. ask = left alone and logged until Phase 2 turns it into a spoken question
   unknown_goal: bin              # only used when unknown_policy is bin
+  tau_bowl: 0.35                 # 1.7.7 tidy rule: a tidy-list label must clear tau for its container (the bin is irreversible, so higher), lead any different label by `margin`, and pass the geometry gate; else leave. Starting values, tuned on dev crops (seeds 200-499) in 1.7.7
+  tau_bin: 0.45
+  margin: 0.10
+  geometry_gate: true            # footprint (length, width) must fit what the label looks like (naming.size_priors_from_config); a label with no known member is never tidied
   personal_share: 0.15           # a personal item with at least this share wins even when another label leads (a false leave is cheap, a phone in the bin is not)
   categories: {fruit: bowl, block: bin, paper: bin, cloth: bin, trash: bin}
   personal_items: [phone, keys, wallet, glasses, earbuds_case]      # recognised, never picked (old key: do_not_touch)

@@ -41,6 +41,7 @@ class Candidate:
     touch: bool = True                   # False when the action is leave or ask (1.7.4, 1.7.7)
     action: str = "tidy"                  # tidy | leave | ask
     shares: dict | None = None           # the namer's share per label, for debugging
+    why: str = ""                         # the namer's reason when a labelled candidate is not tidied (below_tau, margin, geometry, ...)
     parts: list | None = None            # when ambiguous because two objects touch: world xy of each (1.7.2 split probes)
 
 

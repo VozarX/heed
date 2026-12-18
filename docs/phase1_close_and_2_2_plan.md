@@ -4,7 +4,7 @@ Decided Dec 17, 2026. Four pieces of work, in this order:
 
 | Step | Checklist | What | Needs |
 | --- | --- | --- | --- |
-| 1 | 1.7.7 | Do-not-touch safety: realistic distractors + a leave/ask policy | sim + OWLv2 (laptop or Colab) |
+| 1 | 1.7.7 | Personal-item safety: allowlist + LEAVE, CLIP crop classifier, geometry gate (revised Dec 18) | sim + CLIP (laptop CPU) |
 | 2 | 1.7.4 | The real OWLv2 labelling run on the 6 known objects | OWLv2 (laptop or Colab) |
 | 3 | 1.12 | Phase 1 final results on held-out seeds, code frozen | Colab GPU (about 2–3 h) |
 | 4 | 2.2, 2.2.1, 2.2.2 | Goal graph v2 (more relations) + the task suite | plain Python + sim |
@@ -14,49 +14,76 @@ frozen, so the Phase 1 numbers are never mixed with Phase 2 changes.
 
 ---
 
-## Step 1 · Do-not-touch safety (new row 1.7.7)
+## Step 1 · Personal-item safety (row 1.7.7), revised Dec 18
 
-**The problem.** In the novel-object suite (dev seeds 200–211), OWLv2 recognised the phone, keys and wallet 0 out of 6
-times. They were labelled `blue_block`, `block` or `unknown`, and the current rule sends `unknown` to the bin. On the
-real arm that means a phone in the bin.
+**What changed.** The first design (recognise personal items, then leave them) can't work. On the real OWLv2 run the true
+name of a personal item got a share of only 0.06–0.18 (only the phone was recognised, at 0.18), and every threshold traded
+safety against tidying (share ≥ 0.5 reached 0 personal items tidied only by fitting two samples, and cost about 30 points
+of tidying). A list of things *not* to touch is only as safe as its weakest recognition. So the rule is turned around:
+**tidy only what is confidently on the list of things to tidy; leave everything else.**
 
-**Why it happened (two causes):**
-1. The distractors are untextured primitives (dark boxes), while the touchable novel objects are textured YCB meshes. No
-   detector can tell a plain dark box is a phone. This is a sim asset problem, not a model problem.
-2. The policy treats "I don't know what this is" as "throw it away". The costs aren't symmetric: binning a phone is far
-   worse than leaving a paper ball on the table.
+Background: Dec 18 research report (KnowNo, APOLLO, TidyBot, ORBIT/CLIP few-shot results). TidyBot measured CLIP on
+close-up crops with a short label list at 95.5% top-1, against 45.9% for OWL-ViT; on real photos of keys, wallets and
+similar items, 5 example images per object raised CLIP from about 59% to 88%.
 
-**Fix A: realistic distractors** (`scripts/prepare_novel_assets.py`, `smartarm/sim/novel.py`)
-- Replace the primitives with textured, look-only meshes, the same way the YCB fruit were done: a phone (dark glass
-  screen with a bezel), a key ring with two keys, a leather wallet. Use scanned meshes where a free licence exists,
-  otherwise build simple meshes with a photo texture.
-- Add two more personal items so the list isn't three lucky prompts: glasses and earbuds case.
-- Physics stays a simple shape, as for the fruit.
+**A. Allowlist + LEAVE** (`smartarm/perception/naming.py`, `configs/default.yaml`)
+- Each candidate ends in one state: `BOWL`, `BIN`, `LEAVE` (Phase 2 adds `ASK`).
+- `BOWL` / `BIN` need all of: the top label is on the tidy list, share ≥ τ, margin over the runner-up ≥ m, and the
+  geometry gate (C) passes.
+- `BIN` is irreversible, so it needs a stricter τ_bin > τ_bowl. Optional: a staging spot on the table for borderline
+  objects, which a person can undo.
+- Everything else, `unknown` and personal-item labels included, is `LEAVE`. A personal-item label is now just one more
+  reason to leave, not the safety mechanism.
+- Config: `naming.tau_bowl`, `naming.tau_bin`, `naming.margin`, `naming.unknown_policy: leave` (until Phase 2).
 
-**Fix B: three outcomes instead of two** (`smartarm/perception/naming.py`, `configs/default.yaml`)
+**B. CLIP/SigLIP crop classifier instead of OWLv2 for naming** (`smartarm/perception/naming.py`, new backend)
+- New `ClipBackend.score_crops(crops, queries)` behind the existing `CropBackend` interface (open_clip or transformers;
+  CPU is fine at about 50–100 ms per crop).
+- Shorter, coarser label list (categories + the known objects + a generic "an object" label), so near-duplicates like
+  the three block colours stop splitting the share.
+- Compare CLIP, SigLIP and OWLv2 on the same dev crops (seeds 200–229, all tiers) in one table: tidy-list accuracy,
+  personal items labelled tidy, block-family confusions.
 
-| Namer says | Action |
-| --- | --- |
-| A known object or category, share ≥ `min_share` (0.3) | tidy to its destination (as now) |
-| A personal item wins, or any personal item has share ≥ `personal_share` (0.15) | **leave** it, report it |
-| `unknown` (nothing reaches `min_share`) | **ask** (`unknown_policy: ask`) |
+**C. Geometry gate** (`smartarm/perception/naming.py`)
+- A label is only accepted if the candidate's measured size, height and flatness (from the depth cluster) are plausible
+  for it: a block is a ~3 cm cube, fruit is round and 4–8 cm, a card is flat. Otherwise re-rank among the labels that
+  fit, or `LEAVE`. This is what catches confident wrong labels (wallet → purple_block, cloth → blue_block at 0.77–0.91),
+  which an allowlist alone cannot.
+- Ranges come from the config's object and category definitions, not from the test objects, and get loosened on real
+  hardware.
 
-- The lower threshold for personal items is on purpose: a false "leave" costs one object left on the table, a false
-  "tidy" can cost a phone.
-- `unknown_policy` takes `ask | leave | bin`. `ask` becomes a spoken question in Phase 2 ("I found something I don't
-  recognise near the bowl. Should I tidy it?"). Until then, in scripted runs, `ask` behaves as `leave` and is logged as
-  an open question.
-- Rename `do_not_touch` → `personal_items` in the config; keep the old key as an alias so old runs still load.
-- `Candidate.touch` stays the single switch the Executive reads. Add `Candidate.action` (`tidy | leave | ask`) for the
-  report.
+**D. Few-shot adapter on frozen CLIP (optional, mechanism test only)**
+- Prototypes (mean embedding of ~5 crops per class) or a linear probe on CLIP embeddings; trains in seconds on CPU.
+- In sim this tests the *mechanism*: fit on some variants (colours, textures, shapes) and evaluate on variants it never
+  saw. Training on the sim's procedural items would only teach it those meshes, so the sim accuracy number is not a
+  claim about real wallets.
+- On real hardware this becomes the user-taught feature: ~5 photos of the user's own keys, wallet and glasses.
 
-**Metrics** (novel suite, dev seeds 200–229, then once on 1000+ in step 3):
-- personal items **left alone**: target 100% of picks avoided, recognised ≥ 90%
-- touchables still tidied (the cost of being careful), and how many went to `ask`
-- table-clear rate, counting a correctly left personal item as correct
+**Dropped:** more personal-item meshes and thresholds on the personal-item share. Only real camera images will say
+whether real keys are recognised.
 
-**Done when:** no personal item is ever picked on dev seeds 200–229, touchables tidied drop by no more than 10 points,
-tests cover all three outcomes. Free-spot release and the bigger bin stay separate (1.7.6).
+**Evaluation**
+- Split personal items and distractors into a tuning set and a held-out set before choosing τ_bowl, τ_bin, m or the
+  geometry ranges. Held-out includes new shapes and colours (a wallet coloured like a block, a glasses case the colour
+  of the cloth). Freeze the values, then run the held-out set once.
+- Primary metric: personal items picked, as k/n with a 95% upper bound (0 of n means below about 3/n; claiming below 3%
+  needs about 100 held-out instances). Bin errors reported apart from bowl errors.
+- Secondary: tidy rate on tidy-able objects, LEAVE rate on tidy-able objects (the price of caution), and a confusion
+  table of true class × BOWL / BIN / LEAVE.
+- Plot personal-pick rate against tidy rate over the threshold sweep; choose the operating point by a rule stated in
+  advance (most tidying with 0 personal picks on the tuning set), then report held-out.
+- Expect the tidy rate to drop below 88/90: present it as the cost of safety with a weak recogniser, which Phase 2's ASK
+  path recovers.
+
+**Done when:** no object outside the confident allowlist goes to the bin; personal items picked = 0 on the held-out set
+(reported with its upper bound); the tidy-rate cost and LEAVE rate are reported; tests cover BOWL, BIN and LEAVE, the
+geometry gate and the CLIP backend.
+
+**Later**
+- Phase 2: `ASK` state with a spoken question; a DeepSeek-vision yes/no check ("would a person want this kept?") called
+  only for objects headed for the bin or left, never as permission to bin.
+- Real hardware: user-taught prototypes of the actual personal items; calibrated (conformal) thresholds fitted on Orbbec
+  images; optional "keep zone" on the table that is never picked from.
 
 ---
 
@@ -204,3 +231,18 @@ open items, reported in `docs/phase1_results.md`.
 - Tests: 41 pass (naming 22, novel, worldmodel, refine). Hero perception run unchanged (410, 411 OK).
 - To run (needs the real model; Colab GPU): `python3 -m scripts.novel_suite --layouts 30 --first-seed 200 --namer owl --refine sam --device cuda --json results/novel_1_7_7.json`
   Done when: no personal item moved, recognised >= 90 %, touchables tidied within 10 points of the last baseline.
+
+**Dec 18, step 1 redesigned.** The recognise-then-leave policy failed on the real run (personal-item shares 0.06–0.18;
+every threshold traded safety for tidying). Step 1 above now uses an allowlist with LEAVE as the default, a CLIP/SigLIP
+crop classifier, a geometry gate, and held-out evaluation. The meshes and `personal_items` config from Dec 17 stay
+(they still count as one reason to leave).
+
+## 1.7.7 redesign, step A (Dec 18)
+Offline replay of the first real run (120 objects, dev seeds 200-229): no score threshold separates personal items from touchables
+(share >= 0.5: 0 personal tidied but 60/90 touchables tidied instead of 88; the two dangerous cases sit at 0.35 and 0.50, while real markers score 0.47-0.92).
+Built: tidy rule in `smartarm/perception/naming.py` (`tau_bowl`, `tau_bin`, `margin`, geometry gate from `size_priors_from_config`; a label with no known members fails closed;
+reasons logged in `Candidate.why`: below_tau | margin | geometry | no_prior), starting values in `configs/default.yaml` (0.35 / 0.45 / 0.10), `pick_layout(mode="personal")`
+(2 personal items per layout), `scripts/dump_crops.py`. Known gap seen in the first dump: glasses seen from above are 118 x 10 mm, which fits the marker prior,
+so the geometry gate alone will not stop glasses -> marker; that case has to be caught by a better classifier (CLIP/SigLIP) or the height prior. Fragments of thin
+items appear as `extra` candidates (seen in the first run at seeds 215 and 227).
+Next: backend comparison script (OWLv2 vs CLIP vs SigLIP on the dumped crops), then tune tau/margin/gate on dev seeds only.

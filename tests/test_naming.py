@@ -14,7 +14,8 @@ from smartarm.perception.discovery import Candidate
 from smartarm.perception.naming import crop_candidate
 
 CFG = load_config()
-LS = LabelSet.from_config(CFG)
+LSG = LabelSet.from_config(CFG)       # with the 1.7.7 tidy rule (tau, margin, geometry gate) from configs/default.yaml
+LS = dataclasses.replace(LSG, tau_bowl=0.0, tau_bin=0.0, margin=0.0, size_priors=None)    # naming semantics alone
 
 
 class Scripted:
@@ -31,11 +32,11 @@ class Scripted:
         return z
 
 
-def cand(i=0):
+def cand(i=0, length=0.03, width=0.03):
     m = np.zeros((60, 80), bool)
     m[10 + 5 * i:25 + 5 * i, 20:40] = True
     return Candidate(id=f"c{i}", mask=m, points=np.zeros((int(m.sum()), 3)), centroid=np.zeros(3), top_z=0.03, yaw=0.0,
-                     length=0.03, width=0.03, sources={"depth"})
+                     length=length, width=width, sources={"depth"})
 
 
 def frame():
@@ -218,3 +219,40 @@ def test_a_name_that_is_also_do_not_touch_is_one_label_and_wins_its_share():
     namer = CandidateNamer(ls, Scripted(ls.labels, [{"phone": 4.0}]))
     c = namer(frame(), [cand()])[0]
     assert c.label == "phone" and c.touch is False and c.destination is None
+
+
+# ---- 1.7.7: tidy only confident, geometrically plausible tidy-list matches --------------------------------------------------
+def name_g(rows, sizes, labels=None):
+    labels = labels or LSG
+    cands = [cand(i, *sz) for i, sz in enumerate(sizes)]
+    CandidateNamer(labels, Scripted(labels.labels, rows))(frame(), cands)
+    return cands
+
+
+def test_a_confident_block_of_block_size_is_tidied():
+    (c,) = name_g([{"blue_block": 7.0}], [(0.03, 0.03)])
+    assert c.action == "tidy" and c.destination == "bin" and c.why == ""
+
+
+def test_geometry_gate_stops_a_wallet_called_a_block():
+    (c,) = name_g([{"purple_block": 7.0}], [(0.09, 0.07)])      # wallet-sized footprint, confident (wrong) label
+    assert c.label == "purple_block" and c.action == "ask" and c.why == "geometry" and c.destination is None and not c.touch
+
+
+def test_margin_rule_asks_when_a_different_label_is_close():
+    (c,) = name_g([{"green_block": 3.0, "blue_block": 2.8}], [(0.03, 0.03)])
+    assert c.label == "green_block" and c.action == "ask" and c.why == "margin"
+    (p,) = name_g([{"green_block": 3.0, "phone": 2.8}], [(0.03, 0.03)])        # a personal item that close wins and is left
+    assert p.label == "phone" and p.action == "leave"
+
+
+def test_bin_needs_more_than_bowl():
+    labels = dataclasses.replace(LSG, tau_bowl=0.35, tau_bin=0.8, margin=0.0)
+    a, b = name_g([{"apple": 2.6, "fruit": 1.0, "phone": 0.5, "blue_block": 0.3}, {"blue_block": 2.6, "green_block": 1.0, "phone": 0.5}],
+                  [(0.045, 0.045), (0.03, 0.03)], labels)
+    assert a.action == "tidy" and b.why == "below_tau"
+
+
+def test_a_category_nobody_maps_to_cannot_be_tidied():
+    (c,) = name_g([{"paper": 7.0}], [(0.04, 0.03)])
+    assert c.why == "no_prior" and c.action == "ask"

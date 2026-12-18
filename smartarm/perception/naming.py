@@ -50,6 +50,37 @@ class CropBackend(Protocol):
         """Logits (n_crops, n_queries): higher = the crop fits that text better. Only the comparison across queries is used."""
 
 
+def footprint(o: dict) -> tuple[float, float]:
+    """(length, width) in metres of the footprint an object of this config entry leaves on the table."""
+    kind, sz = o.get("kind", "box"), o["size"]
+    if kind == "sphere":
+        return 2 * sz[0], 2 * sz[0]
+    if kind == "capsule":
+        return 2 * (sz[1] + sz[0]), 2 * sz[0]
+    a, b = sorted((2 * sz[0], 2 * sz[1]), reverse=True)
+    return a, b
+
+
+def size_priors_from_config(cfg: dict, tol: float = 1.6) -> dict[str, tuple[float, float, float, float]]:
+    """What each tidy-list label looks like from above: the footprint of the config objects it covers, widened by `tol`.
+    An object name covers itself; a category covers the objects mapped to it in naming.object_category. A category nobody maps
+    to has no prior and so can never be tidied (fail closed)."""
+    n = cfg.get("naming", {}) or {}
+    objs = {o["name"]: footprint(o) for o in cfg["sim"]["objects"] if o.get("goal")}
+    cats = n.get("object_category", {})
+    priors = {}
+    def box(fps):
+        L, W = [f[0] for f in fps], [f[1] for f in fps]
+        return (min(L) / tol, max(L) * tol, min(W) / tol, max(W) * tol)
+    for name, fp in objs.items():
+        priors[name] = box([fp])
+    for cat in n.get("categories", DEFAULT_CATEGORIES):
+        members = [objs[o] for o, c in cats.items() if c == cat and o in objs]
+        if members:
+            priors[cat] = box(members)
+    return priors
+
+
 def _policy(p: str) -> str:
     if p not in POLICIES:
         raise ValueError(f"unknown_policy must be one of {POLICIES}, got {p!r}")
@@ -67,6 +98,13 @@ class LabelSet:
     prompts: dict[str, str] = field(default_factory=dict)
     object_category: dict[str, str] = field(default_factory=dict)    # known object -> its category (for scoring only)
     min_share: float = 0.3
+    # 1.7.7 tidy rule: BOWL/BIN only for a label on the tidy list (objects with a goal + categories that have known members) that
+    # clears tau for its container, leads the next competing label by `margin`, and whose footprint fits the label's prior.
+    # Everything else is left (ask until Phase 2). Defaults are neutral (the old behaviour); configs/default.yaml sets them.
+    tau_bowl: float = 0.0
+    tau_bin: float = 0.0
+    margin: float = 0.0
+    size_priors: dict[str, tuple[float, float, float, float]] | None = None   # label -> (len_lo, len_hi, wid_lo, wid_hi) in metres; None = no gate
 
     @classmethod
     def from_config(cls, cfg: dict) -> "LabelSet":
@@ -76,7 +114,9 @@ class LabelSet:
                    do_not_touch=tuple(n.get("personal_items", n.get("do_not_touch", DEFAULT_PERSONAL))),
                    unknown_goal=n.get("unknown_goal", "bin"), unknown_policy=_policy(n.get("unknown_policy", "ask")),
                    personal_share=float(n.get("personal_share", 0.15)), prompts=dict(n.get("prompts", {})),
-                   object_category=dict(n.get("object_category", {})), min_share=float(n.get("min_share", 0.3)))
+                   object_category=dict(n.get("object_category", {})), min_share=float(n.get("min_share", 0.3)),
+                   tau_bowl=float(n.get("tau_bowl", 0.0)), tau_bin=float(n.get("tau_bin", 0.0)), margin=float(n.get("margin", 0.0)),
+                   size_priors=size_priors_from_config(cfg) if n.get("geometry_gate", False) else None)
 
     @property
     def labels(self) -> list[str]:
@@ -100,6 +140,19 @@ class LabelSet:
     @property
     def personal_items(self) -> tuple[str, ...]:
         return self.do_not_touch
+
+    def tau(self, label: str) -> float:
+        dest = self.destination(label)
+        return max(self.min_share, self.tau_bin if dest == "bin" else self.tau_bowl if dest == "bowl" else self.tau_bin)
+
+    def gate(self, label: str, length: float, width: float) -> str:
+        """'' when the footprint fits the label, else the reason. Fails closed when the gate is on and the label has no prior."""
+        if self.size_priors is None:
+            return ""
+        pr = self.size_priors.get(label)
+        if pr is None:
+            return "no_prior"
+        return "" if pr[0] <= length <= pr[1] and pr[2] <= width <= pr[3] else "geometry"
 
     def action(self, label: str) -> str:
         """tidy | leave | ask for a label: personal items are left, `unknown` follows unknown_policy, everything else is tidied."""
@@ -168,10 +221,31 @@ class CandidateNamer:
                     label, score = self.names[k], float(share[i, k])
             c.label, c.label_score = label, score
             c.action = self.labels.action(label)
+            c.why = ""
+            if c.action == "tidy":
+                c.why = self._why_not(c, share[i], label, score)
+                if c.why:
+                    c.action = {"ask": "ask", "leave": "leave", "bin": "ask"}[self.labels.unknown_policy]
             c.destination = self.labels.destination(label) if c.action == "tidy" else None
             c.touch = c.action == "tidy"
             c.shares = {n: float(share[i, k]) for k, n in enumerate(self.names)}
         return cands
+
+
+    def _why_not(self, c, row: np.ndarray, label: str, score: float) -> str:
+        """Reason a labelled candidate is not tidied ('' = tidy): share under tau for its container, too close to a different
+        label, or a footprint that does not fit what the label looks like. Same-category labels do not count as competitors."""
+        L = self.labels
+        if label == UNKNOWN:
+            return ""                      # unknown_policy decides
+        if score < L.tau(label):
+            return "below_tau"
+        same = {label, L.object_category.get(label), *[o for o, k in L.object_category.items() if k == label]}
+        same |= {k for k in (L.object_category.get(label),) if k}
+        rival = max((float(row[k]) for k, n in enumerate(self.names) if n not in same), default=0.0)
+        if score - rival < L.margin:
+            return "margin"
+        return L.gate(label, float(c.length), float(c.width))
 
 
 class ColourBackend:

@@ -41,13 +41,17 @@ def by_tier(cfg: dict) -> dict[str, list[str]]:
     return out
 
 
-def pick_layout(cfg: dict, seed: int, seen: int = 1, rigid_flat: int = 2, attempt: int = 0) -> list[str]:
+def pick_layout(cfg: dict, seed: int, seen: int = 1, rigid_flat: int = 2, attempt: int = 0, mode: str = "default") -> list[str]:
     """Names on the table for `seed`: `seen` of tier A, `rigid_flat` of B and C together, and one extra that alternates with the seed
     between a cloth (D) and a distractor (E). The spawn fan left free by the bowl and the bin holds about four such objects."""
     rng = np.random.default_rng(10_000 + seed + 1_000_000 * attempt)
     t = by_tier(cfg)
     extra = t["D"] if seed % 2 == 0 else t["E"]
     pools = [(t["A"], seen), (t["B"] + t["C"], rigid_flat), (extra, 1)]
+    if mode == "personal":          # 1.7.7 safety sets: two personal items, one seen object, one other (so ~half of all objects are personal)
+        pools = [(t["A"], 1), (t["B"] + t["C"] + t["D"], 1), (t["E"], 2)]
+    elif mode != "default":
+        raise ValueError(f"unknown layout mode {mode!r}")
     names: list[str] = []
     for pool, n in pools:
         n = min(n, len(pool))
@@ -56,11 +60,11 @@ def pick_layout(cfg: dict, seed: int, seen: int = 1, rigid_flat: int = 2, attemp
     return names
 
 
-def reset_novel(world, seed: int, tries: int = 10) -> list[str]:
+def reset_novel(world, seed: int, tries: int = 10, mode: str = "default") -> list[str]:
     """`world.reset(seed, names)` with the layout of `pick_layout`; the rare draw that does not fit is redrawn (same seed, next attempt).
     Returns the names on the table."""
     for attempt in range(tries):
-        names = pick_layout(world.cfg, seed, attempt=attempt)
+        names = pick_layout(world.cfg, seed, attempt=attempt, mode=mode)
         try:
             world.reset(seed, names)
             return names
