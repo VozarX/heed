@@ -24,7 +24,7 @@ def main() -> None:
     ap.add_argument("--first-seed", type=int, default=200, help="seeds 0-99 are development, 100-199 grasp trials")
     ap.add_argument("--free-spot-release", action="store_true", help="release over the emptiest spot of the bin once its centre is taken (off by default)")
     ap.add_argument("--perception", action="store_true", help="1.8: no ground truth: discovery + namer find the objects, the camera judges the goal")
-    ap.add_argument("--namer", choices=["oracle", "colour", "owl"], default="oracle", help="with --perception: who names the candidates")
+    ap.add_argument("--namer", choices=["oracle", "colour", "owl", "siglip"], default="oracle", help="with --perception: who names the candidates")
     ap.add_argument("--refine", choices=["none", "sam"], default="none")
     ap.add_argument("--device", default="cpu", help="with --namer owl / --refine sam: cpu, cuda or mps")
     ap.add_argument("--json", default="")
@@ -43,14 +43,26 @@ def main() -> None:
                 hf = HFBackend(owl="google/owlv2-base-patch16-ensemble" if args.namer == "owl" else None,
                                sam="facebook/sam2.1-hiera-tiny" if args.refine == "sam" else None, device=args.device)
             refiner = SamRefiner(hf) if args.refine == "sam" else None
+            if args.namer == "siglip":
+                from smartarm.perception.backends import make_siglip_backend, siglip_labels
+                labels = siglip_labels(world.cfg)
+                sbackend = make_siglip_backend(world.cfg, labels, device=args.device)
             namer = (SimOracleNamer(world, labels) if args.namer == "oracle" else
-                     CandidateNamer(labels, hf if args.namer == "owl" else ColourBackend.from_config(world.cfg, labels)))
+                     CandidateNamer(labels, sbackend if args.namer == "siglip" else hf if args.namer == "owl" else ColourBackend.from_config(world.cfg, labels)))
             by_label = lambda: GenericLocator(world, namer=namer, refiner=refiner, by_label=True, use_reference=False)
             sk = ClassicalSkills(arm, plan_locate=by_label(), scanner=GenericLocator(world, refiner=refiner, use_reference=False),
                                  perception_only=True)
             model = WorldModel(world, by_label(), look=lambda: sk.recover({}))
             sk.world_model = model
             ex = Executive(sk.as_dict(), PerceptionState(model))
+            if args.namer == "siglip":
+                from smartarm.perception.backends import enroll, enroll_names
+                def prepare(seed):
+                    world.reset(seed)
+                    sk.recover({})
+                    return list(world.object_cfg)
+                enroll(sbackend, world, prepare, GenericLocator(world, refiner=refiner, use_reference=False), enroll_names(world.cfg),
+                       k=int(world.cfg["naming"]["siglip"].get("shots", 1)))
         else:
             sk = ClassicalSkills(arm)
             ex = Executive(sk.as_dict(), GroundTruthState(world))

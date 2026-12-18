@@ -4,7 +4,8 @@
 
 Whole-image classifiers see the greyed crop padded to a square, so they never pick one box among many (OWLv2 does).
 `embed_images` / `embed_texts` expose the unit-length embeddings, and `PrototypeScorer` adds few-shot prototypes on top (the frozen model stays
-frozen: a label with enrolled example crops gets `gamma * scale * cos(crop, mean example embedding)` added to its text logit).
+frozen: a label with enrolled example crops gets `gamma * scale * max(0, cos(crop, mean example embedding) - c0)` added to its text logit; the
+hinge c0 matters, without it every crop gets the bonus and personal items leak).
 """
 from __future__ import annotations
 
@@ -75,23 +76,27 @@ def torch_norm(f):
 
 
 class PrototypeScorer:
-    """Text logits plus few-shot prototypes. `labels` is aligned with the `queries` passed to score_crops; `shots[label]` is a list of example crops (greyed, as the
-    namer crops them). Labels without shots are scored by text alone."""
+    """Text logits plus few-shot prototypes, divided by a temperature. `labels` is aligned with the `queries` passed to score_crops; `set_shots` takes
+    `{label: [example crops]}` (greyed, as the namer crops them). Labels without shots are scored by text alone, so with no shots this is plain SigLIP/CLIP."""
 
-    def __init__(self, base: CropClassifier, labels, shots: dict[str, list], gamma: float = 0.5):
-        self.base, self.labels, self.gamma = base, list(labels), gamma
+    def __init__(self, base: CropClassifier, labels, shots: dict[str, list] | None = None, gamma: float = 1.0, c0: float = 0.85, temperature: float = 1.0):
+        self.base, self.labels, self.gamma, self.c0, self.temperature = base, list(labels), gamma, c0, temperature
+        self.proto: dict[str, np.ndarray] = {}
+        if shots:
+            self.set_shots(shots)
+
+    def set_shots(self, shots: dict[str, list]) -> None:
         self.proto = {}
         for lab, crops in shots.items():
-            if lab in self.labels and crops:
-                e = base.embed_images(crops).mean(0)
+            if lab in self.labels and len(crops):
+                e = self.base.embed_images(crops).mean(0)
                 self.proto[lab] = e / np.linalg.norm(e)
 
     def score_crops(self, crops, queries):
         z = self.base.score_crops(crops, queries)
-        if not self.proto:
-            return z
-        e = self.base.embed_images(crops)
-        scale, _ = self.base.scale_bias()
-        for lab, p in self.proto.items():
-            z[:, self.labels.index(lab)] += self.gamma * scale * (e @ p)
-        return z
+        if self.proto and len(crops):
+            e = self.base.embed_images(crops)
+            scale, _ = self.base.scale_bias()
+            for lab, p in self.proto.items():
+                z[:, self.labels.index(lab)] += self.gamma * scale * np.maximum(0.0, e @ p - self.c0)
+        return z / self.temperature

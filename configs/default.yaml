@@ -85,3 +85,14 @@ naming:
   categories: {fruit: bowl, block: bin, paper: bin, cloth: bin, trash: bin}
   personal_items: [phone, keys, wallet, glasses, earbuds_case]      # recognised, never picked (old key: do_not_touch)
   object_category: {apple: fruit, orange: fruit, banana: fruit, blue_block: block, green_block: block, purple_block: block}
+  siglip:                        # --namer siglip (1.7.7): SigLIP on crops + few-shot prototypes. Tuned offline on dev crops (seeds 200-399), held-out odd seeds: 256/325 tidied, 0 personal
+    model: google/siglip-base-patch16-224
+    temperature: 3.0             # logits are divided by this before the softmax
+    tau_bowl: 0.3
+    tau_bin: 0.4
+    margin: 0.0
+    personal_share: 0.08
+    min_share: 0.2
+    gamma: 1.0                   # prototype bonus strength: gamma * scale * max(0, cos - c0)
+    c0: 0.85                     # similarity floor for the bonus; sim crops are near-identical so this must be re-tuned on real photos
+    shots: 1                     # example crops enrolled per seen object

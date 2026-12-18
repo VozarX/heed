@@ -37,7 +37,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--layouts", type=int, default=12)
     ap.add_argument("--first-seed", type=int, default=200)
-    ap.add_argument("--namer", choices=["colour", "owl"], default="colour")
+    ap.add_argument("--namer", choices=["colour", "owl", "siglip"], default="colour")
     ap.add_argument("--owl", default="google/owlv2-base-patch16-ensemble")
     ap.add_argument("--refine", choices=["none", "sam"], default="none")
     ap.add_argument("--sam", default="facebook/sam2.1-hiera-tiny")
@@ -61,14 +61,26 @@ def main() -> None:
         if args.namer == "owl" or args.refine == "sam":
             from smartarm.perception.openvocab import HFBackend
             hf = HFBackend(owl=args.owl if args.namer == "owl" else None, sam=args.sam if args.refine == "sam" else None, device=args.device)
-        backend = hf if args.namer == "owl" else ColourBackend.from_config(cfg, labels)
         refiner = SamRefiner(hf) if args.refine == "sam" else None
+        if args.namer == "siglip":
+            from smartarm.perception.backends import make_siglip_backend, siglip_labels
+            labels = siglip_labels(cfg)
+            backend = make_siglip_backend(cfg, labels, device=args.device)
+        else:
+            backend = hf if args.namer == "owl" else ColourBackend.from_config(cfg, labels)
         namer = CandidateNamer(labels, backend)
         scan = GenericLocator(w, namer=namer, refiner=refiner)
         gated = not args.truth_association
         plan = GenericLocator(w, namer=namer, refiner=refiner, by_label=True) if gated else GenericLocator(w, refiner=refiner)
         sk = ClassicalSkills(arm, plan_locate=plan, scanner=GenericLocator(w, refiner=refiner))
         sk.free_spot_release = args.free_spot_release
+        if args.namer == "siglip":
+            from smartarm.perception.backends import enroll, enroll_names
+            def prepare(seed):
+                names = reset_novel(w, seed)
+                sk.recover({})
+                return names
+            enroll(backend, w, prepare, GenericLocator(w, refiner=refiner), enroll_names(cfg), k=int(cfg["naming"]["siglip"].get("shots", 1)))
         for seed in range(args.first_seed, args.first_seed + args.layouts):
             names = reset_novel(w, seed)
             sk.recover({})
