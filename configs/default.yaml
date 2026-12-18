@@ -20,6 +20,14 @@ sim:
     half_size: [0.30, 0.35, 0.025]
     rgba: [0.82, 0.74, 0.60, 1.0]
 
+  # Named table regions for goals like in_region(card, table_edge): rectangles (x0, x1, y0, y1) in the arm frame
+  # (+x forward, +y to the arm's left). Pick/place reach is about x 0.12-0.27: tune with the 2.2.1 skills.
+  regions:
+    left_half:  [0.05, 0.40, 0.02, 0.33]
+    right_half: [0.05, 0.40, -0.33, -0.02]
+    table_edge: [0.38, 0.48, -0.30, 0.30]     # the far edge strip
+    handoff:    [0.12, 0.22, -0.04, 0.04]
+
   containers:
     bowl:
       center: [0.16, -0.145]

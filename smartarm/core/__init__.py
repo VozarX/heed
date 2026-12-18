@@ -1,8 +1,9 @@
-from .executive import Executive, Report, StateProvider, decompose
-from .goal import GoalError, GoalGraph, Relation
+from .executive import Executive, Report, StateProvider
+from .goal import GoalError, GoalGraph
+from .relations import REGISTRY, Relation, check_camera, check_truth, decompose
 from .results import RETRYABLE, FailureCode, SkillResult, Status
 
 __all__ = [
     "Executive", "Report", "StateProvider", "decompose", "GoalError", "GoalGraph", "Relation",
-    "RETRYABLE", "FailureCode", "SkillResult", "Status",
+    "REGISTRY", "check_camera", "check_truth", "RETRYABLE", "FailureCode", "SkillResult", "Status",
 ]

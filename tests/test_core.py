@@ -244,7 +244,9 @@ def test_a_crashing_skill_becomes_an_aborted_result():
 def test_missing_skill_is_reported_not_raised():
     t = table()
     rep = Executive({"pick": t.pick}, t, max_attempts=1).run(goal(("apple", "bowl")))
-    assert not rep.success and rep.failures()[0].skill == "place"
+    # checked before anything moves (v2): the arm must not pick the apple up when it cannot put it anywhere
+    assert not rep.success and rep.failures()[0].failure_code == FailureCode.NO_SKILL and "place" in rep.failures()[0].visual_diff
+    assert t.calls == []
 
 
 def test_recover_runs_after_each_failure():

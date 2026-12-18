@@ -11,7 +11,7 @@ from dataclasses import dataclass
 import mujoco
 import numpy as np
 
-from smartarm.core import Relation
+from smartarm.core import Relation, check_truth
 
 
 @dataclass(frozen=True)
@@ -62,6 +62,4 @@ class GroundTruthState:
         self.world = world
 
     def holds(self, relation: Relation) -> tuple[bool, float]:
-        if relation.rel != "inside":
-            raise ValueError(f"unsupported relation {relation.rel!r}")
-        return self.world.is_in_container(relation.obj, relation.to), 1.0
+        return check_truth(relation, self.world)

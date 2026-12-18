@@ -25,6 +25,7 @@ class FailureCode(str, Enum):
     TIMEOUT = "TIMEOUT"
     TOO_WIDE = "TOO_WIDE"              # narrowest side is wider than the jaws open
     OBJECT_MOVED = "OBJECT_MOVED"      # something moved that the plan did not expect
+    NO_SKILL = "NO_SKILL"              # the goal needs a skill this system does not have yet (pour, pull, ...)
     ERROR = "ERROR"                    # a bug or exception inside a skill
 
 

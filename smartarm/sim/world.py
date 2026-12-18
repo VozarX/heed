@@ -48,6 +48,7 @@ class SimWorld:
         self._seed = sim["seed"] if seed is None else seed
         self.object_cfg = {o["name"]: o for o in sim["objects"]}
         self.containers: dict[str, dict] = {}
+        self.regions: dict[str, tuple] = {k: tuple(v) for k, v in sim.get("regions", {}).items()}   # name -> (x0, x1, y0, y1), table coordinates
         self.model = self._build()
         self.data = mujoco.MjData(self.model)
         self._renderers: dict[tuple[int, int], mujoco.Renderer] = {}

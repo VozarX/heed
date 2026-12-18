@@ -9,7 +9,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Callable, Mapping, Protocol
 
-from .goal import GoalGraph, Relation
+from .goal import GoalGraph
+from .relations import Relation, decompose
 from .results import FailureCode, SkillResult, Status
 
 Skill = Callable[[dict], SkillResult]
@@ -19,12 +20,6 @@ Replanner = Callable[[GoalGraph, list], "GoalGraph | None"]
 class StateProvider(Protocol):
     def holds(self, relation: Relation) -> tuple[bool, float]:
         """(is the relation true right now, confidence)."""
-
-
-def decompose(relation: Relation) -> list[tuple[str, dict]]:
-    if relation.rel == "inside":
-        return [("pick", {"object": relation.obj}), ("place", {"container": relation.to})]
-    raise ValueError(f"cannot decompose {relation.key()}")
 
 
 @dataclass
@@ -79,6 +74,14 @@ class Executive:
     # ---- one relation -------------------------------------------------------------------
     def _achieve(self, relation: Relation, report: Report) -> tuple[bool, list]:
         failures: list = []
+        missing = [name for name, _ in decompose(relation) if name not in self.skills]
+        if missing:   # say so plainly instead of trying: the planner can tell the person "I can't do that yet"
+            result = SkillResult.fail(
+                "plan", {"relation": relation.key()}, FailureCode.NO_SKILL, Status.ABORTED,
+                visual_diff=f"cannot achieve {relation.key()}: no skill {sorted(set(missing))} yet",
+            )
+            report.results.append(result)
+            return False, [result]
         for attempt in range(1, self.max_attempts + 1):
             failed = None
             for name, args in decompose(relation):
@@ -121,7 +124,8 @@ class Executive:
         runs = 0
         while runs < 4 * len(goal.relations) + 4:
             # re-check everything each time: placing one object can knock another out
-            pending = [r for r in goal.relations if r not in gave_up and not self.state.holds(r)[0]]
+            pending = [r for r in goal.relations if r not in gave_up and not self.state.holds(r)[0]
+                       and all(self.state.holds(p)[0] for p in goal.prerequisites(r))]   # `order`: wait for what must come first
             if not pending:
                 stuck = [r for r in goal.relations if not self.state.holds(r)[0]]
                 if stuck and self.replanner and report.replans < self.max_replans:

@@ -133,12 +133,11 @@ class WorldModel:
 
 
 class PerceptionState:
-    """Executive state provider: `inside(obj, container)` from the camera (see WorldModel)."""
+    """Executive state provider from the camera (see WorldModel). `inside` is checked; the other relations report (False, 0) until their camera checks exist."""
 
     def __init__(self, model: WorldModel):
         self.model = model
 
     def holds(self, relation) -> tuple[bool, float]:
-        if relation.rel != "inside":
-            raise ValueError(f"unsupported relation {relation.rel!r}")
-        return self.model.holds_inside(relation.obj, relation.to)
+        from ..core.relations import check_camera
+        return check_camera(relation, self.model)
