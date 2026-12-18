@@ -7,7 +7,9 @@ Splits (see docs/architecture.md for the full ladder; the rest arrive with their
   S6  resume: start from a partly tidied table (some objects already correct, some in the wrong container)
 
 Seeds: 0-99 development, 100-199 grasp trials, 200-499 tidy tuning, 1000+ evaluation (never tuned on).
-An episode is one run of the Executive on the hero goal with ground-truth poses (perception replaces them in 1.8).
+An episode is one run of the Executive on the hero goal. Ground-truth mode reads poses from the simulator; camera-only mode (`perception={...}`, 1.12)
+finds and names the objects from the overhead camera, writes the goal from what it sees and judges success by the camera, while the row's `success` is
+what the simulator says (all six objects in their containers) and `camera_success`/`agree` record the camera's own verdict.
 """
 from __future__ import annotations
 
@@ -121,7 +123,57 @@ def _arm_and_skills(cfg: dict, reuse: bool):
     return arm, skills, not reuse
 
 
-def run_episode(split: str, seed: int, base_cfg: dict | None = None) -> dict:
+_PERC: dict = {}   # per process: the namer (SigLIP enrolled once on the base scene)
+
+
+def _namer_for(world, perception: dict):
+    """The candidate namer for camera-only episodes. siglip: one backend per process, prototypes enrolled once on the unmodified scene (so S2's changed sizes and
+    colours really are unseen); colour: the no-model baseline; oracle: the simulator's own names (isolates everything but naming)."""
+    from .perception import CandidateNamer, ColourBackend, GenericLocator, LabelSet
+    from .perception.worldmodel import SimOracleNamer
+
+    kind = perception.get("namer", "siglip")
+    if kind == "oracle":
+        return SimOracleNamer(world, LabelSet.from_config(world.cfg))
+    if kind == "colour":
+        labels = LabelSet.from_config(world.cfg)
+        return CandidateNamer(labels, ColourBackend.from_config(world.cfg, labels))
+    key = (kind, perception.get("device", "cpu"))
+    if key not in _PERC:
+        from .perception.backends import enroll, enroll_names, make_siglip_backend, siglip_labels
+
+        cfg = load_config()
+        labels = siglip_labels(cfg)
+        backend = make_siglip_backend(cfg, labels, device=key[1])
+        arm, sk, _ = _arm_and_skills(cfg, reuse=True)
+        w = arm.world
+
+        def prepare(sd):
+            w.reset(sd)
+            sk.recover({})
+            return list(w.object_cfg)
+
+        enroll(backend, w, prepare, GenericLocator(w, use_reference=False), enroll_names(cfg), k=int(cfg["naming"]["siglip"].get("shots", 1)))
+        _PERC[key] = CandidateNamer(labels, backend)
+    return _PERC[key]
+
+
+def _camera_stack(arm, world, perception: dict):
+    """Skills + executive that see the table only through the overhead camera (the same setup as run_tidy --perception)."""
+    from .core import Executive
+    from .perception import GenericLocator
+    from .perception.worldmodel import PerceptionState, WorldModel
+    from .skills import ClassicalSkills
+
+    namer = _namer_for(world, perception)
+    by_label = lambda: GenericLocator(world, namer=namer, by_label=True, use_reference=False)
+    sk = ClassicalSkills(arm, plan_locate=by_label(), scanner=GenericLocator(world, use_reference=False), perception_only=True)
+    model = WorldModel(world, by_label(), look=lambda: sk.recover({}))
+    sk.world_model = model
+    return sk, model, Executive(sk.as_dict(), PerceptionState(model))
+
+
+def run_episode(split: str, seed: int, base_cfg: dict | None = None, perception: dict | None = None) -> dict:
     from .core import Executive, GoalGraph
     from .skills import GroundTruthState
 
@@ -143,6 +195,11 @@ def run_episode(split: str, seed: int, base_cfg: dict | None = None) -> dict:
                     arm.close()
                 arm = None
         world = arm.world
+        model = None
+        if perception:
+            sk, model, ex = _camera_stack(arm, world, perception)
+        else:
+            ex = Executive(sk.as_dict(), GroundTruthState(world))
         sk.recover({})
         if split == "S1":
             # can the arm hover over both shifted containers at release height? (the arm's reach, not the planner, decides)
@@ -153,14 +210,24 @@ def run_episode(split: str, seed: int, base_cfg: dict | None = None) -> dict:
             variant.update(prepare_resume(world, np.random.default_rng(seed)))
         start = world.tidy_state()
         t0 = world.data.time
-        goal = GoalGraph.from_dict(
-            {"goal": [{"rel": "inside", "obj": n, "to": o["goal"]} for n, o in world.object_cfg.items()]},
-            objects=set(world.object_cfg), containers=set(world.containers),
-        )
-        rep = Executive(sk.as_dict(), GroundTruthState(world)).run(goal)
+        if perception:
+            from .perception import tidy_goal
+            sk.truth_reads = 0
+            targets = model.locator.locate_all()
+            goal = tidy_goal(targets, set(world.containers))
+        else:
+            goal = GoalGraph.from_dict(
+                {"goal": [{"rel": "inside", "obj": n, "to": o["goal"]} for n, o in world.object_cfg.items()]},
+                objects=set(world.object_cfg), containers=set(world.containers),
+            )
+        rep = ex.run(goal)
         end = world.tidy_state()
+        if perception:
+            truth = bool(all(end.values()))
+            row.update(camera_success=bool(rep.success), agree=bool(rep.success) == truth, truth_reads=int(getattr(sk, "truth_reads", 0)),
+                       seen=sorted(t.id for t in targets), not_tidy=sorted(n for n, v in end.items() if not v))
         row.update(
-            variant=variant, success=bool(rep.success), placed=sum(end.values()), placed_start=sum(start.values()),
+            variant=variant, success=bool(all(end.values())) if perception else bool(rep.success), placed=sum(end.values()), placed_start=sum(start.values()),
             steps=len(rep.results), failed_steps=len(rep.failures()), replans=rep.replans,
             nudges=sum(r.skill == "nudge" for r in rep.results),
             sim_seconds=round(world.data.time - t0, 1),
@@ -219,6 +286,10 @@ def summarize(rows: list[dict]) -> dict:
             "unmet_objects": dict(sum((Counter(r["unmet"]) for r in rs), Counter())),
             "errors": sum("error" in r for r in rs),
         }
+        if any("agree" in r for r in rs):
+            cam = [r for r in rs if "agree" in r]
+            s["camera"] = {"agree": sum(r["agree"] for r in cam), "n": len(cam), "camera_says_tidy": sum(r["camera_success"] for r in cam),
+                           "truth_reads": sum(r.get("truth_reads", 0) for r in cam)}
         if split == "S6":
             s["destructive_moves"] = sum(len(r["destructive"]) for r in rs)
             s["redundant_picks"] = sum(r["redundant_picks"] for r in rs)
@@ -248,6 +319,10 @@ def to_markdown(summary: dict, label: str = "") -> str:
                   f"- Objects left unplaced: {s['unmet_objects'] or 'none'}"]
         if s["errors"]:
             lines.append(f"- **{s['errors']} episodes crashed** (counted as failures): see episodes.jsonl")
+        if "camera" in s:
+            c = s["camera"]
+            lines.append(f"- Camera verdict agrees with the simulator in {c['agree']}/{c['n']} episodes (camera says tidy in {c['camera_says_tidy']}); "
+                         f"ground-truth reads by skills (nudge only): {c['truth_reads']}")
         if "by_shift_cm" in s:
             lines.append("- By container shift: " + ", ".join(f"{c} cm {k}/{n}" for c, (k, n) in s["by_shift_cm"].items()))
         if "by_in_reach" in s:

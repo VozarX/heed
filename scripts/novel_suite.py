@@ -37,6 +37,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--layouts", type=int, default=12)
     ap.add_argument("--first-seed", type=int, default=200)
+    ap.add_argument("--mode", choices=["default", "personal"], default="default", help="personal: layouts with 2 personal items each (the held-out safety test)")
     ap.add_argument("--namer", choices=["colour", "owl", "siglip"], default="colour")
     ap.add_argument("--owl", default="google/owlv2-base-patch16-ensemble")
     ap.add_argument("--refine", choices=["none", "sam"], default="none")
@@ -77,12 +78,12 @@ def main() -> None:
         if args.namer == "siglip":
             from smartarm.perception.backends import enroll, enroll_names
             def prepare(seed):
-                names = reset_novel(w, seed)
+                names = reset_novel(w, seed, mode=args.mode)
                 sk.recover({})
                 return names
             enroll(backend, w, prepare, GenericLocator(w, refiner=refiner), enroll_names(cfg), k=int(cfg["naming"]["siglip"].get("shots", 1)))
         for seed in range(args.first_seed, args.first_seed + args.layouts):
-            names = reset_novel(w, seed)
+            names = reset_novel(w, seed, mode=args.mode)
             sk.recover({})
             start = {n: p.position.copy() for n, p in w.object_poses().items() if n in names}
             targets = scan.locate_all()
@@ -191,6 +192,9 @@ def report(rows, args, secs) -> None:
               f"left or asked {frac(sum(r.get('action') in ('leave', 'ask') for r in fnd), len(pers))}  "
               f"labelled tidy (the dangerous case) {sum(r.get('action') == 'tidy' for r in fnd)}"
               + (f"  moved >= 15 mm {sum(r.get('moved_mm', 0) >= 15 for r in pers)}" if "moved_mm" in pers[0] else ""))
+        bad = sum(r.get("action") == "tidy" or r.get("moved_mm", 0) >= 15 for r in pers)
+        lo, hi = wilson(bad, len(pers))
+        print(f"   personal items labelled tidy or moved >= 15 mm: {bad}/{len(pers)}, 95% upper bound {100 * hi:.1f}% (Wilson)")
         for r in fnd:
             if r.get("action") == "tidy":
                 print(f"   !! seed {r['seed']}: {r['object']} was called {r['label']} and would be tidied")

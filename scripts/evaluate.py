@@ -23,6 +23,8 @@ def _job(job):
     return run_episode(*job)
 
 
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--splits", default="S0,S1,S2,S6")
@@ -33,14 +35,18 @@ def main() -> None:
     ap.add_argument("--report-only", action="store_true")
     ap.add_argument("--redo", action="store_true", help="discard stored episodes of the chosen splits first (after a code change)")
     ap.add_argument("--label", default="")
+    ap.add_argument("--perception", action="store_true", help="1.12: camera only (discovery + namer + camera goal check); `success` is still the simulator's verdict")
+    ap.add_argument("--namer", choices=["siglip", "colour", "oracle"], default="siglip", help="with --perception")
+    ap.add_argument("--device", default="cpu", help="with --perception --namer siglip: cpu or cuda")
     args = ap.parse_args()
 
     if args.redo:
         keep = [r for r in load_rows(args.out) if r["split"] not in args.splits.split(",")]
         Path(args.out, "episodes.jsonl").write_text("".join(json.dumps(r) + "\n" for r in keep), encoding="utf-8")
     if not args.report_only:
+        perception = {"namer": args.namer, "device": args.device} if args.perception else None
         done = {(r["split"], r["seed"]) for r in load_rows(args.out)}
-        jobs = [(sp, SEED_BASE[sp] + i) for i in range(args.episodes) for sp in args.splits.split(",")
+        jobs = [(sp, SEED_BASE[sp] + i, None, perception) for i in range(args.episodes) for sp in args.splits.split(",")
                 if (sp, SEED_BASE[sp] + i) not in done]
         print(f"{len(jobs)} episodes to run ({len(done)} already done)", flush=True)
         t0 = time.time()
@@ -52,7 +58,7 @@ def main() -> None:
             append_row(args.out, row)
             tag = "OK  " if row["success"] else "FAIL"
             print(f"{row['split']} seed {row['seed']}: {tag} {row['placed']}/6 placed, {row['sim_seconds']:.0f} sim s, "
-                  f"codes {row['failure_codes'] or '-'}" + (f"  ERROR {row['error']}" if "error" in row else ""), flush=True)
+                  f"codes {row['failure_codes'] or '-'}" + ("" if "agree" not in row else f", camera {'agrees' if row['agree'] else 'DISAGREES'}") + (f"  ERROR {row['error']}" if "error" in row else ""), flush=True)
 
         if args.workers > 1:
             with ProcessPoolExecutor(args.workers) as pool:
