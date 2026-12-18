@@ -44,19 +44,23 @@ class CropClassifier:
         return np.concatenate(out) if out else np.zeros((0, len(queries)))
 
     def embed_images(self, crops, batch: int = 32) -> np.ndarray:
-        """(n, d) unit-length image embeddings."""
+        """(n, d) unit-length image embeddings (from the normal forward pass, so they do not depend on the transformers version)."""
         out = []
         for i in range(0, len(crops), batch):
-            inp = self.proc(images=[self._square(c) for c in crops[i:i + batch]], return_tensors="pt").to(self.device)
+            imgs = [self._square(c) for c in crops[i:i + batch]]
+            inp = self.proc(text=["a"], images=imgs, return_tensors="pt", **self._text_kw()).to(self.device)
             with self.torch.no_grad():
-                f = self.model.get_image_features(**inp).float()
+                f = self.model(**inp).image_embeds.float()
             out.append(torch_norm(f).cpu().numpy())
         return np.concatenate(out) if out else np.zeros((0, 1))
 
     def embed_texts(self, queries) -> np.ndarray:
-        inp = self.proc(text=list(queries), return_tensors="pt", **self._text_kw()).to(self.device)
+        from PIL import Image
+
+        blank = Image.fromarray(np.full((64, 64, 3), 128, np.uint8))
+        inp = self.proc(text=list(queries), images=[blank], return_tensors="pt", **self._text_kw()).to(self.device)
         with self.torch.no_grad():
-            f = self.model.get_text_features(**inp).float()
+            f = self.model(**inp).text_embeds.float()
         return torch_norm(f).cpu().numpy()
 
     def scale_bias(self) -> tuple[float, float]:
