@@ -105,3 +105,21 @@ naming:
     gamma: 1.0                   # prototype bonus strength: gamma * scale * max(0, cos - c0)
     c0: 0.85                     # similarity floor for the bonus; sim crops are near-identical so this must be re-tuned on real photos
     shots: 1                     # example crops enrolled per seen object
+
+# Row 2.1: the language model behind the planner. One OpenAI-compatible client; change `provider` (or set HEED_LLM_PROVIDER) to switch.
+# Keys live in the git-ignored .env file (DEEPSEEK_API_KEY=...), never here.
+llm:
+  provider: deepseek
+  providers:
+    deepseek:
+      base_url: https://api.deepseek.com/v1
+      model: deepseek-flash            # check with `python3 -m scripts.llm_check`; it lists the names the account can use
+      key_env: DEEPSEEK_API_KEY
+      extra_body: {thinking: {type: disabled}}   # no reasoning pass for routine plans; if the API rejects it run llm_check --no-extra and delete this line
+      timeout: 60
+      price_per_mtok: [0.30, 1.20]    # [input, output] USD per million tokens, deepseek-flash peak rate, cache miss (the worst case; off-peak is half)
+    ollama:                            # local fallback: `ollama pull qwen2.5:3b`, then HEED_LLM_PROVIDER=ollama
+      base_url: http://localhost:11434/v1
+      model: qwen2.5:3b
+      key_env: ""
+      timeout: 300

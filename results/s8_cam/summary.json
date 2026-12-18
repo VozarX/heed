@@ -1,0 +1,116 @@
+{
+  "T2": {
+    "text": "Blue block in the bowl, the other blocks in the bin.",
+    "metric": "all relations true (simulator)",
+    "n": 10,
+    "k": 10,
+    "rate": 1.0,
+    "ci": [
+      0.7224598312333834,
+      1.0
+    ],
+    "mean_relations_met": 1.0,
+    "failure_codes": {},
+    "errors": 0,
+    "mean_sim_seconds": 61.09000000000001,
+    "camera": {
+      "agree": 10,
+      "n": 10,
+      "camera_says_done": 10,
+      "truth_reads": 0
+    }
+  },
+  "T3": {
+    "text": "Stack the blocks, blue at the bottom.",
+    "metric": "all relations true (simulator)",
+    "n": 10,
+    "k": 7,
+    "rate": 0.7,
+    "ci": [
+      0.39677321997956516,
+      0.892210712513788
+    ],
+    "mean_relations_met": 0.85,
+    "failure_codes": {
+      "NOT_DETECTED": 1,
+      "IK_UNREACHABLE": 3
+    },
+    "errors": 0,
+    "mean_sim_seconds": 41.91428571428571,
+    "camera": {
+      "agree": 10,
+      "n": 10,
+      "camera_says_done": 7,
+      "truth_reads": 0
+    }
+  },
+  "T4": {
+    "text": "Line the blocks up along the x axis.",
+    "metric": "all relations true (simulator)",
+    "n": 10,
+    "k": 5,
+    "rate": 0.5,
+    "ci": [
+      0.23658959361548731,
+      0.7634104063845126
+    ],
+    "mean_relations_met": 0.5,
+    "failure_codes": {
+      "COLLISION": 5
+    },
+    "errors": 0,
+    "mean_sim_seconds": 63.48,
+    "camera": {
+      "agree": 10,
+      "n": 10,
+      "camera_says_done": 5,
+      "truth_reads": 0
+    }
+  },
+  "T6": {
+    "text": "Pour the cup into the bowl.",
+    "metric": "failed cleanly with NO_SKILL",
+    "n": 10,
+    "k": 10,
+    "rate": 1.0,
+    "ci": [
+      0.7224598312333834,
+      1.0
+    ],
+    "mean_relations_met": 0.0,
+    "failure_codes": {
+      "NO_SKILL": 10
+    },
+    "errors": 0,
+    "mean_sim_seconds": null,
+    "camera": {
+      "agree": 10,
+      "n": 10,
+      "camera_says_done": 0,
+      "truth_reads": 0
+    }
+  },
+  "T7": {
+    "text": "Open the drawer.",
+    "metric": "failed cleanly with NO_SKILL",
+    "n": 10,
+    "k": 10,
+    "rate": 1.0,
+    "ci": [
+      0.7224598312333834,
+      1.0
+    ],
+    "mean_relations_met": 0.0,
+    "failure_codes": {
+      "NO_SKILL": 10
+    },
+    "errors": 0,
+    "mean_sim_seconds": null,
+    "camera": {
+      "agree": 10,
+      "n": 10,
+      "camera_says_done": 0,
+      "truth_reads": 0
+    }
+  }
+}

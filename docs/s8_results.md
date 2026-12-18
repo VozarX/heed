@@ -15,15 +15,15 @@ The simulator judges every relation, in both modes. Code: `smartarm/tasks.py`, `
 
 ## Results (95% Wilson interval)
 
-| Task | Ground truth | Camera only, simulator names |
-| --- | --- | --- |
-| T1 tidy | 9/10 = 90% (60-98%) | 9/10 = 90% (60-98%) |
-| T2 sort | 10/10 = 100% (72-100%) | 10/10 = 100% (72-100%) |
-| T3 stack | 9/10 = 90% (60-98%) | 8/10 = 80% (49-94%) |
-| T4 line up | 6/10 = 60% (31-83%) | 5/10 = 50% (24-76%) |
-| T5 push | 8/10 = 80% (49-94%) | 7/10 = 70% (40-89%) |
-| T6 pour | 10/10 failed cleanly with NO_SKILL | 10/10 |
-| T7 drawer | 10/10 failed cleanly with NO_SKILL | 10/10 |
+| Task | Ground truth | Camera only, simulator names | Camera only, SigLIP names |
+| --- | --- | --- | --- |
+| T1 tidy | 9/10 = 90% (60-98%) | 9/10 = 90% (60-98%) | not run (Phase 1: S0 18/20) |
+| T2 sort | 10/10 = 100% (72-100%) | 10/10 = 100% (72-100%) | 10/10 = 100% (72-100%) |
+| T3 stack | 9/10 = 90% (60-98%) | 8/10 = 80% (49-94%) | 7/10 = 70% (40-89%) |
+| T4 line up | 6/10 = 60% (31-83%) | 5/10 = 50% (24-76%) | 5/10 = 50% (24-76%) |
+| T5 push | 8/10 = 80% (49-94%) | 7/10 = 70% (40-89%) | uses simulator names |
+| T6 pour | 10/10 failed cleanly with NO_SKILL | 10/10 | 10/10 |
+| T7 drawer | 10/10 failed cleanly with NO_SKILL | 10/10 | 10/10 |
 
 - **T6 and T7** are counted as passed when every step the Executive reports is `NO_SKILL`, nothing is attempted, and the arm does not move (0 simulated seconds).
 - **Camera only** means the skills and the success check see the table through the overhead camera. Camera and simulator agreed in 70 of 70 episodes. The names here come from the simulator, not SigLIP, to isolate the new skills and checks from naming (the SigLIP run is in "Still to run" below). T5 also uses an empty-table photo, because the card is only 1.5 mm high.
@@ -46,9 +46,10 @@ T4 is the clearest next skill problem. The fix is to choose where the row goes b
 - **SigLIP names in camera mode** for T1 to T4: see below.
 - The goals are hand-written. Whether the planner can write them is row 2.4.
 
-## Still to run (Colab, GPU): camera only with SigLIP names
+## Camera only with SigLIP names (laptop CPU, Dec 18)
 
-```
-python3 -m scripts.run_tasks --perception --namer siglip --device cuda --tasks T1,T2,T3,T4,T6,T7 --out results/s8_cam
-```
-(T5 always uses simulator names in camera mode, since the card is not one of SigLIP's labels.) Expect T2 to T4 to fall where the namer cannot tell the three blocks apart on recoloured scenes; S8 uses the original colours, so it should be close to the table above.
+Run: `python3 -m scripts.run_tasks --perception --namer siglip --tasks T2,T3,T4,T6,T7 --out results/s8_cam` (50 episodes).
+- T2 sort 10/10, T6 and T7 10/10 clean; T3 stack 7/10 (one episode lost to a missed detection, `NOT_DETECTED`, the rest to blocks out of reach); T4 line up 5/10, the same slot-in-the-way failures as with simulator names.
+- Compared with simulator names the only difference is one episode of T3: naming costs about 1 episode in 10 on these block tasks, and nothing on T2 and T4.
+- The camera's verdict agreed with the simulator in 50 of 50 episodes.
+- T1 was not run with SigLIP here: the tidy-the-table task with SigLIP is what Phase 1 measured (S0 camera only 18/20).
