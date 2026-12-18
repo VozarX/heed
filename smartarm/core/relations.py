@@ -294,5 +294,5 @@ def prompt_text() -> str:
     lines = []
     for s in REGISTRY.values():
         args = ", ".join(f'"{k}"' for k in s.keys)
-        lines.append(f'- "{s.name}" ({args}): {s.doc}' + ("" if s.phase == 1 else f" [skills arrive in phase {s.phase}]"))
+        lines.append(f'- "{s.name}" ({args}): {s.doc}' + ("" if s.phase <= 2 else f" [no skill for this yet: the arm cannot do it, say so; skills arrive in phase {s.phase}]"))
     return "\n".join(lines)

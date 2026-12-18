@@ -18,7 +18,8 @@ from dataclasses import dataclass
 from .relations import REGISTRY, RELATIONS, Relation, Scene
 
 SUPPORTED_RELATIONS = RELATIONS
-_TOP_KEYS = {"version", "goal", "order"}
+_TOP_KEYS = {"version", "goal", "order", "hints"}
+HINT_TAGS = ("rolls", "hard", "fragile")   # 2.8: what the planner may say about an object; the Executive orders by it (core/ordering.py)
 
 
 class GoalError(ValueError):
@@ -51,13 +52,16 @@ def _has_cycle(n: int, pairs) -> bool:
 class GoalGraph:
     relations: tuple[Relation, ...]
     order: tuple = ()          # ((i, j), ...) indices into `relations`: i must hold before j is attempted
+    hints: tuple = ()          # ((object, (tag, ...)), ...): optional notes from the planner, see HINT_TAGS
 
     def to_dict(self) -> dict:
-        v2 = bool(self.order) or any(r.rel != "inside" for r in self.relations)
+        v2 = bool(self.order) or bool(self.hints) or any(r.rel != "inside" for r in self.relations)
         out: dict = {"version": 2} if v2 else {}
         out["goal"] = [r.to_item() for r in self.relations]
         if self.order:
             out["order"] = [list(p) for p in self.order]
+        if self.hints:
+            out["hints"] = {o: list(tags) for o, tags in self.hints}
         return out
 
     def prerequisites(self, relation: Relation) -> list[Relation]:
@@ -71,7 +75,7 @@ class GoalGraph:
         keep = [k for k, r in enumerate(self.relations) if r != relation]
         new = {old: n for n, old in enumerate(keep)}
         order = tuple((new[i], new[j]) for i, j in self.order if i in new and j in new)
-        return GoalGraph(tuple(self.relations[k] for k in keep), order)
+        return GoalGraph(tuple(self.relations[k] for k in keep), order, self.hints)
 
     @classmethod
     def from_dict(cls, data: dict, objects, containers, regions=(), fixtures=()) -> "GoalGraph":
@@ -127,9 +131,21 @@ class GoalGraph:
                         order.append(pair)
             if not problems and _has_cycle(len(relations), order):
                 problems.append('"order" contains a cycle: nothing could go first')
+        hints: list = []
+        raw_h = data.get("hints", {})
+        if not isinstance(raw_h, dict):
+            problems.append('"hints" must be an object like {"orange": ["rolls"]}')
+        else:
+            for obj, tags in raw_h.items():
+                if obj not in scene.objects:
+                    problems.append(f"hints: unknown object {obj!r}, known objects are {sorted(scene.objects)}")
+                elif not isinstance(tags, list) or not tags or any(x not in HINT_TAGS for x in tags):
+                    problems.append(f"hints for {obj!r} must be a list of tags from {list(HINT_TAGS)}, got {tags!r}")
+                else:
+                    hints.append((obj, tuple(dict.fromkeys(tags))))
         if problems:
             raise GoalError(problems)
-        return cls(tuple(relations), tuple(order))
+        return cls(tuple(relations), tuple(order), tuple(sorted(hints)))
 
     @classmethod
     def from_json(cls, text: str, objects, containers, regions=(), fixtures=()) -> "GoalGraph":

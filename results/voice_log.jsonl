@@ -1,0 +1,17 @@
+{"clip": "clip_20261218_184813.wav", "text": "", "ok": false, "reason": "silent", "clip_seconds": 1.72, "stt_seconds": 0.0, "time": "2026-12-18 18:48:14"}
+{"clip": "clip_20261218_185213.wav", "text": "Test.", "ok": true, "reason": "", "clip_seconds": 2.34, "stt_seconds": 49.51, "time": "2026-12-18 18:53:03"}
+{"clip": "clip_20261218_185817.wav", "text": "Tidy the table.", "ok": true, "reason": "", "clip_seconds": 2.42, "stt_seconds": 0.89, "time": "2026-12-18 18:58:21"}
+{"clip": "clip_20261218_185828.wav", "text": "Tidy the table.", "ok": true, "reason": "", "clip_seconds": 2.65, "stt_seconds": 0.82, "time": "2026-12-18 18:58:29"}
+{"clip": "clip_20261218_185835.wav", "text": "Tie to the table.", "ok": true, "reason": "", "clip_seconds": 2.03, "stt_seconds": 0.78, "time": "2026-12-18 18:58:36"}
+{"clip": "clip_20261218_185846.wav", "text": "Tidy the table.", "ok": true, "reason": "", "clip_seconds": 2.68, "stt_seconds": 0.82, "time": "2026-12-18 18:58:47"}
+{"clip": "clip_20261218_185852.wav", "text": "I did a table.", "ok": true, "reason": "", "clip_seconds": 2.55, "stt_seconds": 0.76, "time": "2026-12-18 18:58:53"}
+{"clip": "clip_20261218_185942.wav", "text": "Put the banana in the bowl.", "ok": true, "reason": "", "clip_seconds": 2.7, "stt_seconds": 0.79, "time": "2026-12-18 18:59:43"}
+{"clip": "clip_20261218_185947.wav", "text": "Put the banana in the bowl.", "ok": true, "reason": "", "clip_seconds": 2.5, "stt_seconds": 0.82, "time": "2026-12-18 18:59:49"}
+{"clip": "clip_20261218_185953.wav", "text": "Put the banana in the bowl.", "ok": true, "reason": "", "clip_seconds": 2.76, "stt_seconds": 0.83, "time": "2026-12-18 18:59:54"}
+{"clip": "clip_20261218_185958.wav", "text": "Put the banana in the bowl.", "ok": true, "reason": "", "clip_seconds": 2.65, "stt_seconds": 0.91, "time": "2026-12-18 18:59:59"}
+{"clip": "clip_20261218_190011.wav", "text": "Put the banana in the bowl.", "ok": true, "reason": "", "clip_seconds": 2.34, "stt_seconds": 0.81, "time": "2026-12-18 19:00:12"}
+{"clip": "clip_20261218_190023.wav", "text": "Stack the blocks.", "ok": true, "reason": "", "clip_seconds": 2.08, "stt_seconds": 0.75, "time": "2026-12-18 19:00:24"}
+{"clip": "clip_20261218_190028.wav", "text": "Stack the blocks.", "ok": true, "reason": "", "clip_seconds": 2.03, "stt_seconds": 0.76, "time": "2026-12-18 19:00:29"}
+{"clip": "clip_20261218_190035.wav", "text": "Stack the blocks.", "ok": true, "reason": "", "clip_seconds": 2.24, "stt_seconds": 0.88, "time": "2026-12-18 19:00:36"}
+{"clip": "clip_20261218_190040.wav", "text": "Stag the blocks. Lemons.", "ok": true, "reason": "", "clip_seconds": 2.29, "stt_seconds": 0.83, "time": "2026-12-18 19:00:41"}
+{"clip": "clip_20261218_190049.wav", "text": "Stag the blocks.", "ok": true, "reason": "", "clip_seconds": 2.39, "stt_seconds": 0.82, "time": "2026-12-18 19:00:50"}

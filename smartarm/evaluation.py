@@ -174,7 +174,7 @@ def _camera_stack(arm, world, perception: dict):
     return sk, model, Executive(sk.as_dict(), PerceptionState(model))
 
 
-def run_episode(split: str, seed: int, base_cfg: dict | None = None, perception: dict | None = None) -> dict:
+def run_episode(split: str, seed: int, base_cfg: dict | None = None, perception: dict | None = None, order: str | None = None) -> dict:
     from .core import Executive, GoalGraph
     from .skills import GroundTruthState
 
@@ -201,6 +201,14 @@ def run_episode(split: str, seed: int, base_cfg: dict | None = None, perception:
             sk, model, ex = _camera_stack(arm, world, perception)
         else:
             ex = Executive(sk.as_dict(), GroundTruthState(world))
+        if order and order != "naive":     # 2.8: which ready relation to try first
+            from .core.ordering import make_orderer, sim_hints
+            if perception:
+                positions = lambda: {k: tuple(v) for k, v in model.xy.items()}
+            else:
+                positions = lambda: {n: tuple(p.position[:2]) for n, p in world.object_poses().items()}
+            ex.orderer = make_orderer(order, positions, lambda: sim_hints(world))
+        row["order"] = order or "naive"
         sk.recover({})
         if split == "S1":
             # can the arm hover over both shifted containers at release height? (the arm's reach, not the planner, decides)

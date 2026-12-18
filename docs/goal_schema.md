@@ -26,6 +26,13 @@ The relation table comes from `smartarm/core/relations.py` (`prompt_text()`); if
 - An exact repeat of an item is ignored. An object cannot be `inside` two containers or `on` two things.
 - Names must come from the scene description: objects, containers, regions, fixtures (things with an open/closed state).
 
+## Hints (optional, row 2.8)
+
+`"hints": {"orange": ["rolls"], "banana": ["hard"]}` are the planner's notes about objects in the goal. Tags: `rolls` (round, rolls away if
+bumped), `hard` (long, thin, awkward to grasp), `fragile`. The Executive uses them only to choose the order among relations that are ready at
+the same time: rolling things first, then the rest with far objects first, hard and fragile ones last (`smartarm/core/ordering.py`). `order`
+pairs always win. A hint for an unknown object, or an unknown tag, is a validation problem like any other.
+
 ## Relations
 
 | Relation | Keys | True when | Skills | Skills exist from |

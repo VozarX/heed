@@ -123,3 +123,11 @@ llm:
       model: qwen2.5:3b
       key_env: ""
       timeout: 300
+
+# Row 2.6: speech to text (faster-whisper on the CPU). pip install faster-whisper. base.en is about 3x faster and a bit less accurate.
+speech:
+  model_size: small.en
+  device: cpu
+  compute_type: int8
+  language: en
+  beam_size: 5

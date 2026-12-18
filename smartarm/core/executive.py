@@ -49,12 +49,14 @@ class Executive:
         max_replans: int = 2,
         recoveries: Mapping[FailureCode, str] | None = None,
         flat_objects=(),
+        orderer=None,
     ):
         self.skills = dict(skills)
         self.state = state
         self.replanner = replanner
         self.max_attempts = max_attempts
         self.max_replans = max_replans
+        self.orderer = orderer                # 2.8: reorders the relations that are ready at the same time (None = the planner's order)
         self.flat = frozenset(flat_objects)   # objects pushed, not picked (a card): in_region goals use push_to for them
         # failure code -> skill that may fix the cause; it gets the failed step's args. If it succeeds the
         # step is tried again even when its failure code is not retryable on its own. Add skills here as
@@ -128,6 +130,8 @@ class Executive:
             # re-check everything each time: placing one object can knock another out
             pending = [r for r in goal.relations if r not in gave_up and not self.state.holds(r)[0]
                        and all(self.state.holds(p)[0] for p in goal.prerequisites(r))]   # `order`: wait for what must come first
+            if pending and self.orderer is not None:
+                pending = self.orderer(pending)
             if not pending:
                 stuck = [r for r in goal.relations if not self.state.holds(r)[0]]
                 if stuck and self.replanner and report.replans < self.max_replans:

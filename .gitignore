@@ -5,8 +5,12 @@ __pycache__/
 .pytest_cache/
 output/*
 !output/.gitkeep
+.env
 
 # raw downloads of scanned meshes (re-fetchable); converted assets in assets/visuals ARE committed
 assets/_raw/
 assets/_hf/
 datasets/
+
+# 2.6 recorded clips
+audio_in/
