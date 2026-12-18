@@ -82,6 +82,7 @@ class PrototypeScorer:
     def __init__(self, base: CropClassifier, labels, shots: dict[str, list] | None = None, gamma: float = 1.0, c0: float = 0.85, temperature: float = 1.0):
         self.base, self.labels, self.gamma, self.c0, self.temperature = base, list(labels), gamma, c0, temperature
         self.proto: dict[str, np.ndarray] = {}
+        self._txt: dict[tuple, np.ndarray] = {}
         if shots:
             self.set_shots(shots)
 
@@ -93,10 +94,15 @@ class PrototypeScorer:
                 self.proto[lab] = e / np.linalg.norm(e)
 
     def score_crops(self, crops, queries):
-        z = self.base.score_crops(crops, queries)
-        if self.proto and len(crops):
-            e = self.base.embed_images(crops)
-            scale, _ = self.base.scale_bias()
-            for lab, p in self.proto.items():
-                z[:, self.labels.index(lab)] += self.gamma * scale * np.maximum(0.0, e @ p - self.c0)
+        """One image pass per call and the label texts encoded once (cached): logit = scale * cos + bias, the same numbers as the model's logits_per_image."""
+        if not len(crops):
+            return np.zeros((0, len(queries)))
+        key = tuple(queries)
+        if key not in self._txt:
+            self._txt[key] = self.base.embed_texts(queries)
+        e = self.base.embed_images(crops)
+        scale, bias = self.base.scale_bias()
+        z = scale * e @ self._txt[key].T + bias
+        for lab, p in self.proto.items():
+            z[:, self.labels.index(lab)] += self.gamma * scale * np.maximum(0.0, e @ p - self.c0)
         return z / self.temperature

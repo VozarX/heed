@@ -12,9 +12,10 @@ LABELS = ["apple", "orange", "wallet"]
 
 
 class FakeBase:
-    """Text logits fixed; the image 'embedding' is the crop's mean colour direction (red crop -> [1,0,0])."""
-    def score_crops(self, crops, queries):
-        return np.tile(np.array([2.0, 1.0, 0.0]), (len(crops), 1))
+    """Label j's text embedding is axis j; the image 'embedding' is the crop's mean colour direction (red crop -> [1,0,0]), scale 10, bias 0."""
+    def embed_texts(self, queries):
+        return np.eye(3)[: len(queries)]                      # one orthogonal direction per label
+
 
     def embed_images(self, crops):
         e = np.array([c.reshape(-1, 3).mean(0) for c in crops], float)
@@ -31,16 +32,18 @@ def crop(rgb):
 def test_no_shots_is_plain_text_logits_over_temperature():
     s = PrototypeScorer(FakeBase(), LABELS, temperature=2.0)
     z = s.score_crops([crop((255, 0, 0))], ["a", "b", "c"])
-    assert np.allclose(z, [[1.0, 0.5, 0.0]])
+    assert np.allclose(z, [[5.0, 0.0, 0.0]])                    # 10 * cos / 2: a red crop points along axis 0
 
 
 def test_prototype_bonus_has_a_floor():
     s = PrototypeScorer(FakeBase(), LABELS, gamma=1.0, c0=0.85)
     s.set_shots({"orange": [crop((255, 10, 0))]})
-    near = s.score_crops([crop((250, 20, 0))], ["a", "b", "c"])[0]       # cos ~ 1 -> bonus
-    far = s.score_crops([crop((0, 0, 255))], ["a", "b", "c"])[0]          # cos ~ 0 -> none
-    assert near[1] > 1.0 + 1.0 and far[1] == pytest.approx(1.0)
-    assert near[0] == far[0] == 2.0 and near[2] == far[2] == 0.0          # only the enrolled label moves
+    plain = PrototypeScorer(FakeBase(), LABELS)
+    q = ["a", "b", "c"]
+    near = s.score_crops([crop((250, 20, 0))], q)[0] - plain.score_crops([crop((250, 20, 0))], q)[0]     # cos ~ 1 to the prototype -> bonus
+    far = s.score_crops([crop((0, 0, 255))], q)[0] - plain.score_crops([crop((0, 0, 255))], q)[0]       # cos ~ 0 -> none
+    assert near[1] > 1.0 and far[1] == pytest.approx(0.0)
+    assert near[0] == near[2] == 0.0                                       # only the enrolled label moves
 
 
 def test_siglip_overrides_apply_only_to_the_siglip_labels():
