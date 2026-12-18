@@ -91,7 +91,8 @@ def main() -> None:
                     c = cands[best]
                     used.add(best)
                     row.update(xy_mm=round(1000 * float(np.linalg.norm(c.centroid[:2] - start[n][:2])), 1), label=c.label, touch=bool(c.touch),
-                               action=c.action, dest=c.destination, label_ok=c.label == n,
+                               action=c.action, dest=c.destination, label_ok=c.label == n, label_score=round(float(c.label_score or 0), 3),
+                               shares={k: round(v, 3) for k, v in sorted((c.shares or {}).items(), key=lambda kv: -kv[1])[:6]},
                                dest_ok=(c.destination == o["goal"]) if o["goal"] else (not c.touch))
                 per[n] = row
             extra = len(cands) - len(used)
