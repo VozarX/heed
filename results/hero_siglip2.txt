@@ -1,0 +1,15 @@
+[transformers] Model config: bos_token_id must be `None` or an integer within the vocabulary (between 0 and 31999), got 49406. This may result in unexpected behavior.
+[transformers] Model config: eos_token_id must be `None` or an integer within the vocabulary (between 0 and 31999), got 49407. This may result in unexpected behavior.
+Loading weights:   0%|          | 0/408 [00:00<?, ?it/s]Loading weights:  21%|██        | 86/408 [00:00<00:00, 736.55it/s]Loading weights:  39%|███▉      | 160/408 [00:00<00:00, 682.47it/s]Loading weights:  56%|█████▌    | 229/408 [00:00<00:00, 395.13it/s]Loading weights:  69%|██████▉   | 282/408 [00:00<00:00, 429.73it/s]Loading weights: 100%|██████████| 408/408 [00:00<00:00, 666.73it/s]
+   seen: ['apple', 'banana', 'blue_block', 'green_block', 'orange', 'purple_block']
+seed 410: OK  6/6 placed, 12 steps, 0 failed, 0/0 nudges ok, done; 0 already true, 0 failed steps, 0 replans
+   seen: ['apple', 'banana', 'blue_block', 'green_block', 'orange', 'purple_block']
+seed 411: OK  6/6 placed, 12 steps, 0 failed, 0/0 nudges ok, done; 0 already true, 0 failed steps, 0 replans
+   seen: ['apple', 'banana', 'blue_block', 'green_block', 'orange', 'purple_block']
+seed 412: OK  6/6 placed, 12 steps, 0 failed, 0/0 nudges ok, done; 0 already true, 0 failed steps, 0 replans
+   seen: ['apple', 'banana', 'blue_block', 'green_block', 'orange', 'purple_block']
+seed 413: OK  6/6 placed, 12 steps, 0 failed, 0/0 nudges ok, done; 0 already true, 0 failed steps, 0 replans
+
+full tidy: 4/4 = 100%  95% CI [51%, 100%]   mean objects placed 6.0/6   (262 s wall)
+ground truth says tidy: 4/4; perception agrees with it on 4/4 episodes; ground-truth reads by skills: 0
+episodes that needed a nudge: 0, of which fully tidied: 0; nudges 0/0 succeeded
