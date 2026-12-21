@@ -2,13 +2,43 @@
 # Frame: arm base at the origin, +x forward (the arm points along +x), +z up, table top at z = 0.
 
 arm:
+  name: so101                   # arm profile; others in configs/arms/<name>.yaml (load_config(arm=...) or HEED_ARM=<name>)
+  # model joint and actuator names in our order: the arm joints, then the gripper (always last)
+  joints:    [shoulder_pan, shoulder_lift, elbow_flex, wrist_flex, wrist_roll, gripper]
+  actuators: [shoulder_pan, shoulder_lift, elbow_flex, wrist_flex, wrist_roll, gripper]
+  gripper_ctrl_scale: 1.0       # actuator control = gripper joint value x this
+  gripper_open: null            # null = the gripper joint's range (open = upper limit, closed = lower)
+  gripper_closed: null
+  tip_site: gripperframe        # the gripper tip frame (get_ee_pose)
   max_joint_speed: 1.5          # rad/s, enforced for every move
   # ready pose, joint order: pan, lift, elbow, wrist_flex, wrist_roll, gripper
   # folded and tucked over the base so the overhead camera sees the whole table
   home: [0.0, -1.65, 0.30, 1.40, 0.0, 1.0]
+  # How the skills grasp with this arm (kinematics.ArmKinematics.from_cfg and skills/classical.py). Values here are the SO-101's.
+  grasp:
+    ik_joints: [shoulder_pan, shoulder_lift, elbow_flex, wrist_flex]   # joints the IK solves for (the rest of the arm joints are the roll, then the gripper)
+    roll_joint: wrist_roll        # turns the gripper about its approach axis
+    tool_body: gripper            # approach axis = -z of this body (null: use tool_axis_site)
+    tool_axis_site: null          # approach axis in the tip-site frame, e.g. [0, 0, 1]
+    jaw_axis_site: null           # axis the jaws close along, in the tip-site frame (null = z)
+    ik_limits: {}                 # joint -> [lo, hi] narrower than the model's range, to keep the IK in one elbow/wrist configuration
+    pan_offset: 0.0               # IK start guess for the pan joint = atan2(y, x) + this
+    fixed_pad: true               # one jaw is fixed (the SO-101): the tip stands to one side of the object; false = symmetric jaws, tip on the object
+    gap_mm: {q0: 0.3, mm0: 38.0, mm_per_rad: 70.0}   # pad gap (mm) = mm0 + mm_per_rad * (q - q0), measured in the scene
+    gap_curve: null               # [[q, mm], ...] with q increasing: used instead of gap_mm when the gripper is not linear
+    pad_suffixes: ["_pad"]        # geoms whose names end like this are the pads (collision check)
+    clearance_bodies: [gripper, moving_jaw_so101_v1]   # bodies whose geometry hangs below the tip (null: every body starting with gripper_body_prefix)
+    gripper_body_prefix: null     # prefix of the bodies of a separate gripper model
+    linked_gripper: false         # true: the gripper has several coupled joints (four-bar fingers); their positions are tabulated against the command
+    grasp_drop: 0.0               # extra depth below the object's centre for the tip frame (m; negative = higher)
+    min_clearance: 0.009          # at least this far from the tip frame to the lowest point of the gripper (m)
+    probe: [0.2, 0.0, 0.10]       # point used to measure that clearance with the gripper pointing down
 
 sim:
   arm_model: assets/so101/so101_new_calib.xml
+  gripper_model: null           # a separate gripper model attached to the arm (UR5e + Robotiq); null = part of the arm model
+  base_quat: null               # rotate the arm's base body (w, x, y, z); null = as in the model
+  jaw_pads: true                # SO-101 only: flat box pads on the jaw meshes (see world._JAW_PADS)
   timestep: 0.002
   gripper_force: 0.8   # N·m cap on the gripper servo (stall torque is 3.35; that crushes light objects)
   control_hz: 30

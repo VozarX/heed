@@ -1,0 +1,21 @@
+{
+  "S0": {
+    "n": 40,
+    "successes": 39,
+    "rate": 0.975,
+    "ci": [
+      0.8711834051199223,
+      0.9955732825922052
+    ],
+    "mean_sim_seconds_success": 82.88461538461539,
+    "mean_placed": 5.975,
+    "failure_codes": {
+      "PLACED_OUTSIDE": 4,
+      "COLLISION": 8
+    },
+    "unmet_objects": {
+      "banana": 1
+    },
+    "errors": 0
+  }
+}

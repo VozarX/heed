@@ -84,18 +84,9 @@ class VerticalClip:
         self.caption, self.chapters = "starting", []
         s = self.W / 720
         self.f_big, self.f_mid, self.f_small = _font(round(34 * s)), _font(round(26 * s)), _font(round(20 * s))
-        self.cam = mujoco.MjvCamera()
-        self.cam.lookat[:] = [0.17, 0.0, 0.09]
-        self.cam.distance, self.cam.azimuth, self.cam.elevation = 0.58, 200, -32
-        from smartarm.perception import GenericLocator
-        namer = None
-        if labels == "colour":
-            from smartarm.perception import CandidateNamer, ColourBackend, LabelSet
-            ls = LabelSet.from_config(self.w.cfg)
-            namer = CandidateNamer(ls, ColourBackend.from_config(self.w.cfg, ls))
-        self.locator = GenericLocator(self.w, namer=namer, use_reference=False)
-        self.overlay: Image.Image | None = None             # RGBA, view-sized: outlines and jaw lines from the last look
-        self.found = 0
+        from smartarm.viz import RobotView
+        self.view = RobotView(self.w, self.W, self.view_h, labels, clean)      # the robot's view lives in smartarm/viz.py (shared with the app)
+        self.locator = self.view.locator
 
     # ---- sampling ----------------------------------------------------------------------------------------------------
     def attach(self) -> None:
@@ -137,73 +128,24 @@ class VerticalClip:
 
     # ---- the robot's view --------------------------------------------------------------------------------------------
     def look(self) -> None:
-        """One discovery pass; draws every candidate's outline, number or label, and jaw direction into self.overlay."""
+        """One discovery pass (smartarm.viz.RobotView.look): outlines, numbers or labels and jaw lines of what the robot finds."""
         self._last_look = float(self.w.data.time)
-        frame, cands = self.locator.scan()
-        cam_pos, cam_rot = self.w.camera_pose(self.locator.camera)
-        K = frame.intrinsics
-        h0, w0 = frame.rgb.shape[:2]
-        sx, sy = self.W / w0, self.view_h / h0
-        ov = Image.new("RGBA", (self.W, self.view_h), (0, 0, 0, 0))
-        d = ImageDraw.Draw(ov)
-        self.found = 0
-        for i, c in enumerate(cands):
-            if not c.touch:
-                continue
-            self.found += 1
-            col = AMBIGUOUS if c.ambiguous else OUTLINE
-            m = np.asarray(Image.fromarray(c.mask.astype(np.uint8) * 255).resize((self.W, self.view_h), Image.NEAREST)) > 0
-            edge = m & ~ndimage.binary_erosion(m, iterations=2)
-            ov.paste(Image.new("RGBA", ov.size, (*col, 40)), (0, 0), Image.fromarray(m.astype(np.uint8) * 255))
-            ov.paste(Image.new("RGBA", ov.size, (*col, 235)), (0, 0), Image.fromarray(edge.astype(np.uint8) * 255))
-            # jaw line: the grasp the skills would plan from this candidate (estimate_from_candidate, 1.7.3): through the grasp
-            # point, across the long axis, a little wider than the object
-            est = estimate_from_candidate(c.id, c, self.locator.last_plane)
-            ctr = np.array([est.position[0], est.position[1], c.top_z])
-            a = est.yaw + math.pi / 2
-            half = est.half_width + 0.012
-            ends = [ctr + s * half * np.array([math.cos(a), math.sin(a), 0.0]) for s in (-1, 1)]
-            px = [self._project(p, cam_pos, cam_rot, K, sx, sy) for p in ends]
-            d.line([px[0], px[1]], fill=(*JAW, 255), width=max(3, round(4 * self.W / 720)))
-            for p in px:
-                r = max(4, round(6 * self.W / 720))
-                d.ellipse([p[0] - r, p[1] - r, p[0] + r, p[1] + r], fill=(*JAW, 255))
-            if not self.clean:
-                name = c.label if c.label and c.label != "unknown" else f"object {self.found}"
-                ys, xs = np.nonzero(m)
-                tx, ty = int(xs.min()), max(0, int(ys.min()) - round(30 * self.W / 720))
-                tw = d.textlength(name, font=self.f_small)
-                d.rounded_rectangle([tx - 4, ty - 2, tx + tw + 6, ty + round(24 * self.W / 720)], radius=6, fill=(0, 0, 0, 150))
-                d.text((tx + 1, ty), name, fill=(*FG, 255), font=self.f_small)
-        self.overlay = ov
+        self.view.look()
 
-    @staticmethod
-    def _project(p, cam_pos, cam_rot, K, sx, sy):
-        """World point -> pixel in the (resized) overhead view. Inverse of discovery.world_points."""
-        pc = (np.asarray(p) - cam_pos) @ cam_rot          # camera frame; the camera looks along its -z
-        dist = -pc[2]
-        u = pc[0] / dist * K[0, 0] + K[0, 2]
-        v = -pc[1] / dist * K[1, 1] + K[1, 2]
-        return (u * sx, v * sy)
+    @property
+    def found(self) -> int:
+        return self.view.found
 
     # ---- composing ---------------------------------------------------------------------------------------------------
     def _third(self) -> Image.Image:
-        r = self.w._renderer(self.view_h, self.W)
-        r.update_scene(self.w.data, camera=self.cam)
-        return Image.fromarray(r.render().copy())
+        return self.view.third()
 
     def compose(self) -> Image.Image:
         img = Image.new("RGB", (self.W, self.H), BG)
         y1 = self.bar_top
         y2 = y1 + self.view_h
         img.paste(self._third(), (0, y1))
-        over = Image.fromarray(self.w.render("overhead").rgb).resize((self.W, self.view_h), Image.BILINEAR)
-        if self.overlay is not None:
-            over = Image.alpha_composite(over.convert("RGBA"), self.overlay).convert("RGB")
-        if self.zoom > 1:                                   # the table fills the view; the objects sit in its middle
-            cw, ch = self.W / self.zoom, self.view_h / self.zoom
-            cx, cy = self.W / 2, self.view_h * 0.45
-            over = over.crop((round(cx - cw / 2), round(cy - ch / 2), round(cx + cw / 2), round(cy + ch / 2))).resize((self.W, self.view_h), Image.BILINEAR)
+        over = self.view.overhead(self.zoom)
         img.paste(over, (0, y2))
         if self.clean:
             return img

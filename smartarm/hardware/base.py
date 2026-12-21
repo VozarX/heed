@@ -5,7 +5,8 @@ and never to MuJoCo or a motor bus directly. Moving from simulation to the real
 SO-101 (or to a different lab arm) means writing one new subclass.
 
 Conventions
-- Joint order and names follow the SO-101 / LeRobot convention (JOINT_NAMES).
+- Joint order: the arm joints, then the gripper (always last). JOINT_NAMES is the SO-101 / LeRobot order; other arms set
+  `joint_names` from their profile (configs/arms/).
 - All joint values are radians; the gripper is the last joint.
 - Poses are in the arm base frame, metres, quaternions as (w, x, y, z).
 """
@@ -68,7 +69,10 @@ class ArmInterface(ABC):
         max_joint_speed: float = 1.5,
         control_hz: float = 30.0,
         limit_margin: float = 0.02,
+        joint_names: tuple[str, ...] | None = None,
     ):
+        if joint_names is not None:
+            self.joint_names = tuple(joint_names)
         self.lower_limits = np.asarray(lower_limits, dtype=float) + limit_margin
         self.upper_limits = np.asarray(upper_limits, dtype=float) - limit_margin
         self.gripper_closed = float(gripper_closed)

@@ -14,7 +14,7 @@ and the Session stay where they are. A desktop wrapper (pywebview) can come late
 | 2 | **Plan view with live status.** The model's `say` sentence, then one row per goal relation (pending, running, met, failed), `order` shown as "after #n". Toggle "approve plan before running" (Run / Cancel buttons). | `Plan`, `Executive` |
 | 3 | **"What the LLM saw" per call.** System prompt, scene description, history window, raw reply, repair messages, tokens, latency, cost. Running cost total in the status bar. | `LLMClient.chat` (wrapped) |
 | 4 | **Execution log.** Every skill call with its SkillResult: skill, args, status, failure code, visual diff, duration. Replans with the failure text sent to the model. | `SkillResult`, `LLMReplanner` |
-| 5 | **Questions as buttons.** A model question ("Did you mean…?") shows **Yes / No** (sent as the next sentence). Objects that 1.7.7 left (`LEAVE`) show **Tidy it / Leave it**; "Tidy it" adds the relation to the goal (the person's answer, never the model's). | `Outcome`, naming policy |
+| 5 | **Questions as buttons.** A model question ("Did you mean…?") is answered by typing or speaking (Yes/No buttons were tried and removed: most questions are open, and the box already takes the answer). Objects that 1.7.7 left (`LEAVE`) show **Tidy it / Leave it**; "Tidy it" adds the relation to the goal (the person's answer, never the model's). | `Outcome`, naming policy |
 | 6 | **Stop.** Stops after the current skill (sim). Later: RealArm stop. | stop flag in the Executive |
 | 7 | **Live view.** Overhead camera with the robot's-view overlay (outlines, numbers, jaw lines) next to the third-person view, about 5 fps, while skills run. | `scripts/record_clip.py` (`VerticalClip.look`, `_third`) |
 
@@ -125,3 +125,21 @@ F9 `tools/hold_to_talk.py` keeps working: the server also watches `audio_in/` an
   or render the third-person view only on request.
 - **Browser mic permissions.** `localhost` counts as a secure origin, so MediaRecorder works over plain http there.
 - **Long first speech load (about 50 s).** Load faster-whisper in the background at start-up and show it in the status bar.
+
+
+## Status (built, sandbox-tested; not yet run live)
+
+Files: `smartarm/app/{events,hooks,runtime,server}.py`, `smartarm/app/static/{index.html,app.js,app.css}`, `scripts/app.py`, `smartarm/viz.py`, `tests/test_app.py` (10 tests).
+
+Run (WSL; the browser is on Windows):
+
+    pip install fastapi uvicorn
+    xvfb-run -a -s "-screen 0 1280x960x24" env MUJOCO_GL=glfw python3 -m scripts.app
+    # open http://localhost:8000 ; add --no-speech to skip loading Whisper, --perception for camera only
+
+Checked without a browser or a real model: the event order for one command, Stop after the running skill, approve/cancel, a model question answered by a button
+(history carries over), "Tidy it" without a model call, the key never in events, a crash ends the command not the app, Busy refusal, the web round trip
+(page, static files, WebSocket). The real simulator with a scripted model: two fruits to the bowl, simulator agrees, 152 live frames.
+
+Not checked until you run it: how the page looks and feels, the microphone button (browser recording, ffmpeg conversion), hold-to-talk clips arriving in the
+box, the live DeepSeek call inside the app, camera-only mode, "Tidy it" on a real left-alone object.

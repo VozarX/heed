@@ -13,6 +13,7 @@ dependencies = ["mujoco>=3.2", "numpy", "pyyaml", "pillow", "scipy"]
 dev = ["pytest"]
 record = ["pyarrow", "imageio", "imageio-ffmpeg"]   # 1.9 demo recorder (LeRobot-style dataset)
 speech = ["faster-whisper"]                          # 2.6 speech to text (the microphone side, tools/hold_to_talk.py, runs on Windows: sounddevice numpy pynput)
+app = ["fastapi", "uvicorn"]                         # 2.9 the HEED web app (scripts/app.py); tests also use httpx
 vision = ["torch", "torchvision", "transformers"]   # open-vocabulary detector (OWLv2 + SAM2); CPU torch: pip install torch --index-url https://download.pytorch.org/whl/cpu
 
 [tool.setuptools.packages.find]

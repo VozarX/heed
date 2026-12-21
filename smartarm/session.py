@@ -1,19 +1,25 @@
-"""Row 2.7: a conversation with the arm. One session keeps the world, the skills and the dialogue between commands.
+"""Rows 2.7 and 2.9: a conversation with the arm. One session keeps the world, the skills and the dialogue between commands.
 
-    heard sentence -> planner (with the earlier turns) -> goal graph -> Executive (with the LLM replanner) -> a short reply
+    heard sentence -> planner (with the earlier turns) -> goal graph -> [approve?] -> Executive (with the LLM replanner) -> a short reply
 
 The table keeps its state from one command to the next (what is in the bowl stays there), and the model sees the earlier turns, so a question
 it asked ("Did you mean tidy the table?") can be answered with "yes". A reply is always text; it is what a speaker or a screen would say.
+
+`say` does everything. The app (2.9) calls the two halves itself, `plan` then `execute`, so the person can approve the plan in between, and
+`run_goal` for a goal that came from a button ("Tidy it") and not from the model.
 """
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass, field
 
 from .llm.planner import Planner
 from .llm.replanner import LLMReplanner
 
 MAX_TURNS = 6            # earlier (request, reply) pairs the model is shown
+
+
+class Stopped(BaseException):
+    """The person pressed Stop. A BaseException, so the Executive's error handling does not turn it into a skill failure."""
 
 
 @dataclass
@@ -31,15 +37,20 @@ class Outcome:
     tokens: int = 0
     seconds: float = 0.0             # model time + arm time (simulated)
     truth: dict | None = None        # the simulator's verdict per relation, when the session was given one
+    stopped: bool = False            # the person pressed Stop
+    cancelled: bool = False          # the person did not approve the plan
+    question: bool = False           # the reply is a question for the person (the model returned no goal and asked)
 
 
 class Session:
-    def __init__(self, client_or_planner, executive, scene_fn, truth_fn=None, now=lambda: 0.0, repairs: int = 2, on_say=None, positions_fn=None, order: str = "strategy"):
+    def __init__(self, client_or_planner, executive, scene_fn, truth_fn=None, now=lambda: 0.0, repairs: int = 2, on_say=None,
+                 positions_fn=None, order: str = "strategy", after_stop=None):
         """executive: an Executive wired to its skills and state. scene_fn(): a SceneDescription of the table now. truth_fn(goal): {relation key: bool} from
-        the simulator, for evaluation only. now(): simulated time in seconds."""
+        the simulator, for evaluation only. now(): simulated time in seconds. after_stop(): called after a Stop (send the arm home)."""
         self.planner = client_or_planner if isinstance(client_or_planner, Planner) else Planner(client_or_planner, repairs=repairs)
         self.ex, self.scene_fn, self.truth_fn, self.now = executive, scene_fn, truth_fn, now
         self.positions_fn, self.order = positions_fn, order      # 2.8: which ready relation first (needs positions); order="naive" keeps the planner's order
+        self.after_stop = after_stop
         self.on_say = on_say          # called with the model's one-sentence plan BEFORE the arm moves (speak it, or print it)
         self.history: list = []
         self.log: list = []
@@ -48,28 +59,61 @@ class Session:
         self.history += [("user", sentence), ("assistant", raw_reply)]
         self.history = self.history[-2 * MAX_TURNS:]
 
-    def say(self, sentence: str) -> Outcome:
-        """Handle one spoken or typed command."""
+    # ---- the two halves -----------------------------------------------------------------------------------------------
+    def plan(self, sentence: str):
+        """Ask the model. Returns (plan, outcome). `plan.goal is None` means there is nothing to run: outcome.reply is its question or its excuse."""
         scene = self.scene_fn()
         plan = self.planner.plan(sentence, scene, history=self.history)
         out = Outcome(sentence, plan.say, cost_usd=plan.cost_usd, tokens=plan.prompt_tokens + plan.completion_tokens, seconds=plan.seconds)
         if plan.raw:
             self._remember(sentence, plan.raw[-1])
         if plan.goal is None:       # a question for the person, or the model gave up after its repairs
+            out.question = bool(plan.say) and not plan.problems
             out.reply = plan.say or "Sorry, I could not turn that into something I can do."
             self.log.append(out)
-            return out
+        return plan, out
+
+    def execute(self, plan, out: Outcome, approve=None) -> Outcome:
+        """Run `plan.goal`. approve(plan) -> bool is asked once the plan is known and before anything moves; False cancels."""
         out.plan_say = plan.say
+        if approve is not None and not approve(plan):
+            out.reply, out.cancelled, out.goal = "Okay, I will not do that.", True, None
+            self.log.append(out)
+            return out
         if self.on_say is not None and plan.say:
             self.on_say(plan.say)
+        return self._run(plan.goal, out, out.sentence, hints=dict(plan.goal.hints))
+
+    def run_goal(self, goal, sentence: str, say: str = "") -> Outcome:
+        """Run a goal the PERSON chose (a button), without asking the model. It is added to the history so the model knows what happened."""
+        out = Outcome(sentence, say, plan_say=say)
+        self._remember(sentence, '{"say": "%s", "goal": %s}' % (say.replace('"', "'"), __import__("json").dumps(goal.to_dict()["goal"])))
+        return self._run(goal, out, sentence, hints=dict(goal.hints))
+
+    def say(self, sentence: str, approve=None) -> Outcome:
+        """Handle one spoken or typed command."""
+        plan, out = self.plan(sentence)
+        if plan.goal is None:
+            return out
+        return self.execute(plan, out, approve)
+
+    # ---- running ------------------------------------------------------------------------------------------------------
+    def _run(self, goal, out: Outcome, sentence: str, hints: dict) -> Outcome:
         if self.positions_fn is not None and self.order != "naive":
             from .core.ordering import make_orderer
-            hints = {o: tags for o, tags in plan.goal.hints}
             self.ex.orderer = make_orderer(self.order, self.positions_fn, lambda: hints)
         rp = LLMReplanner(self.planner, sentence, self.scene_fn, history=list(self.history[:-2]))
         self.ex.replanner = rp
         t0 = self.now()
-        rep = self.ex.run(plan.goal)
+        try:
+            rep = self.ex.run(goal)
+        except Stopped:
+            if self.after_stop is not None:
+                self.after_stop()
+            out.reply, out.stopped, out.goal = "Stopped.", True, goal.to_dict()
+            out.seconds += self.now() - t0
+            self.log.append(out)
+            return out
         out.seconds += self.now() - t0
         out.goal, out.done, out.replans, out.steps = rep.goal.to_dict(), bool(rep.success), rep.replans, len(rep.results)
         out.unmet = [r.key() for r in rep.unmet]
@@ -78,12 +122,12 @@ class Session:
         out.tokens += rp.tokens
         if self.truth_fn is not None:
             out.truth = self.truth_fn(rep.goal)
-        out.reply = self._reply(plan.say, rep, rp)
+        out.reply = self._reply(rep, rp)
         self.log.append(out)
         return out
 
     @staticmethod
-    def _reply(first: str, rep, rp) -> str:
+    def _reply(rep, rp) -> str:
         if rep.success:
             return "Done." if not rp.said else f"Done. {rp.said[-1]}"
         if rp.said:

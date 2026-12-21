@@ -1,0 +1,66 @@
+# Shape-diversity suite (row 2.12, part A1 of docs/pi1_practices_plan.md). Objects grouped by SHAPE CLASS, not by name: the question is whether
+# the grasp works for the shape, not for the named object. Same fields as configs/novel_objects.yaml (`size` is the half extent; a `compound`'s size is
+# its bounding half extents and `rest_z` the origin's height when it lies on the table) plus
+#   shape_class  one of the seven classes below; smartarm/sim/shapes.py checks it against the measured dimensions (tests/test_shapes.py)
+#   split        train | held. held objects are never used to tune a rule or to record VLA training demos (rows 2.12, 3.2b)
+# Classes (rule of thumb, height = vertical extent when at rest, length/width = footprint):
+#   thin_long  height < 15 mm, length / width > 4        flat  height < 8 mm        small_round  sphere, diameter < 25 mm
+#   medium_round  sphere, 25-90 mm                        box   flat faces           tall_thin  height > 2 x the larger footprint side
+#   irregular  everything else
+# The six hero objects (configs/default.yaml) are part of the suite: `hero` below assigns them a class, a split and a goal.
+hero:
+  apple:        {shape_class: medium_round, split: train, goal: bowl}
+  orange:       {shape_class: medium_round, split: train, goal: bowl}
+  banana:       {shape_class: irregular,    split: train, goal: bowl}
+  blue_block:   {shape_class: box,          split: train, goal: bin}
+  green_block:  {shape_class: box,          split: train, goal: bin}
+  purple_block: {shape_class: box,          split: held,  goal: bin}
+
+# NB: pencil, pen and straw are 80-90 mm long so that they fit the 110 x 90 mm bin; capsules thinner than 9 mm tunnel through the bin floor when dropped (contact artefact), so pencil and straw are 9 mm.
+# NB: sizes are chosen so that every object fits the 2F-85 opening (81.5 mm) with the pick margin: a 76 mm sticky note or a 64 mm mug is out of range for this gripper.
+objects:
+  # ---- thin_long -------------------------------------------------------------------------------------------------------
+  - {name: pencil,  shape_class: thin_long, split: train, kind: capsule, size: [0.0045, 0.038], mass: 0.01, rgba: [0.95, 0.80, 0.15, 1], goal: bin}
+  - {name: pen,     shape_class: thin_long, split: train, kind: capsule, size: [0.005, 0.040],   mass: 0.015, rgba: [0.10, 0.20, 0.70, 1], goal: bin}
+  - {name: chalk,   shape_class: thin_long, split: train, kind: capsule, size: [0.007, 0.030],   mass: 0.012, rgba: [0.92, 0.92, 0.90, 1], goal: bin}
+  - {name: straw,   shape_class: thin_long, split: held,  kind: capsule, size: [0.0045, 0.040],   mass: 0.004, rgba: [0.85, 0.20, 0.45, 1], goal: bin}
+  # ---- flat ------------------------------------------------------------------------------------------------------------
+  - {name: coin,   shape_class: flat, split: train, kind: compound, size: [0.012, 0.012, 0.001], rest_z: 0.001, mass: 0.006, rgba: [0.80, 0.68, 0.25, 1], goal: bin,
+     parts: [{shape: cylinder, size: [0.012, 0.001], pos: [0, 0, 0]}]}
+  - {name: card,   shape_class: flat, split: train, kind: box, size: [0.043, 0.027, 0.0015], mass: 0.005, rgba: [0.85, 0.85, 0.92, 1], goal: bin}
+  - {name: sticky_pad, shape_class: flat, split: train, kind: box, size: [0.030, 0.030, 0.003], mass: 0.02, rgba: [1.0, 0.90, 0.30, 1], goal: bin}
+  - {name: coaster, shape_class: flat, split: held, kind: compound, size: [0.035, 0.035, 0.002], rest_z: 0.002, mass: 0.03, rgba: [0.35, 0.25, 0.20, 1], goal: bin,
+     parts: [{shape: cylinder, size: [0.035, 0.002], pos: [0, 0, 0]}]}
+  # ---- small_round -----------------------------------------------------------------------------------------------------
+  - {name: marble, shape_class: small_round, split: train, kind: sphere, size: [0.008],  mass: 0.01, rgba: [0.20, 0.50, 0.85, 1], goal: bowl}
+  - {name: cherry, shape_class: small_round, split: train, kind: sphere, size: [0.011],  mass: 0.01, rgba: [0.65, 0.05, 0.12, 1], goal: bowl}
+  - {name: grape,  shape_class: small_round, split: held,  kind: sphere, size: [0.0095], mass: 0.01, rgba: [0.40, 0.20, 0.55, 1], goal: bowl}
+  # ---- medium_round (apple and orange are the hero objects) ------------------------------------------------------------
+  - {name: ball,   shape_class: medium_round, split: train, kind: sphere, size: [0.030], mass: 0.04, rgba: [0.20, 0.75, 0.45, 1], goal: bowl}
+  - {name: lemon,  shape_class: medium_round, split: train, kind: sphere, size: [0.0195], mass: 0.05, rgba: [0.95, 0.90, 0.15, 1], goal: bowl}
+  - {name: tennis, shape_class: medium_round, split: held,  kind: sphere, size: [0.033], mass: 0.057, rgba: [0.75, 0.90, 0.20, 1], goal: bowl}
+  # ---- box (blue and green block are the hero objects) -----------------------------------------------------------------
+  - {name: dice,     shape_class: box, split: train, kind: box, size: [0.008, 0.008, 0.008],   mass: 0.01, rgba: [0.95, 0.95, 0.92, 1], goal: bin}
+  - {name: matchbox, shape_class: box, split: train, kind: box, size: [0.026, 0.018, 0.009],   mass: 0.02, rgba: [0.80, 0.30, 0.15, 1], goal: bin}
+  - {name: snack_box, shape_class: box, split: train, kind: box, size: [0.035, 0.0285, 0.0113], mass: 0.05, rgba: [0.90, 0.75, 0.20, 1], goal: bin,
+     visual: {mesh: assets/visuals/snack_box/mesh.obj, texture: assets/visuals/snack_box/texture.png}}
+  - {name: brick,    shape_class: box, split: held,  kind: box, size: [0.05, 0.025, 0.02],     mass: 0.08, rgba: [0.65, 0.30, 0.22, 1], goal: bin}
+  # ---- tall_thin (stand upright) ----------------------------------------------------------------------------------------
+  - {name: bottle, shape_class: tall_thin, split: train, kind: compound, size: [0.018, 0.018, 0.05],   rest_z: 0.05,   mass: 0.06, rgba: [0.20, 0.55, 0.30, 1], goal: bin,
+     parts: [{shape: cylinder, size: [0.018, 0.05], pos: [0, 0, 0]}]}
+  - {name: candle, shape_class: tall_thin, split: train, kind: compound, size: [0.012, 0.012, 0.045],  rest_z: 0.045,  mass: 0.04, rgba: [0.90, 0.85, 0.70, 1], goal: bin,
+     parts: [{shape: cylinder, size: [0.012, 0.045], pos: [0, 0, 0]}]}
+  - {name: spray,  shape_class: tall_thin, split: held,  kind: compound, size: [0.015, 0.015, 0.0575], rest_z: 0.0575, mass: 0.05, rgba: [0.75, 0.20, 0.25, 1], goal: bin,
+     parts: [{shape: cylinder, size: [0.015, 0.0575], pos: [0, 0, 0]}]}
+  # ---- irregular (banana is the hero object) ---------------------------------------------------------------------------
+  - {name: mug, shape_class: irregular, split: train, kind: compound, size: [0.0485, 0.028, 0.028], rest_z: 0.028, mass: 0.12, rgba: [0.10, 0.55, 0.60, 1], goal: bin,
+     visual: {mesh: assets/visuals/mug/mesh.obj, texture: assets/visuals/mug/texture.png},
+     parts: [{shape: cylinder, size: [0.028, 0.028], pos: [0, 0, 0], mass_share: 4},
+             {shape: box, size: [0.0095, 0.005, 0.016], pos: [0.039, 0, 0], mass_share: 1}]}
+  - {name: dumbbell, shape_class: irregular, split: train, kind: compound, size: [0.045, 0.015, 0.015], rest_z: 0.015, mass: 0.06, rgba: [0.35, 0.35, 0.40, 1], goal: bin,
+     parts: [{shape: capsule, size: [0.006, 0.03], pos: [0, 0, 0], euler_deg: [0, 90, 0], mass_share: 1},
+             {shape: sphere, size: [0.015], pos: [0.03, 0, 0], mass_share: 2},
+             {shape: sphere, size: [0.015], pos: [-0.03, 0, 0], mass_share: 2}]}
+  - {name: l_block, shape_class: irregular, split: held, kind: compound, size: [0.035, 0.025, 0.01], rest_z: 0.01, mass: 0.04, rgba: [0.85, 0.55, 0.15, 1], goal: bin,
+     parts: [{shape: box, size: [0.035, 0.01, 0.01], pos: [0, -0.015, 0]},
+             {shape: box, size: [0.01, 0.025, 0.01], pos: [0.025, 0.01, 0]}]}

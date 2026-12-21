@@ -40,7 +40,7 @@ class PlacingMixin:
             return None, None, SkillResult.fail(skill, args, FailureCode.ERROR, Status.ABORTED, visual_diff="nothing is in the gripper")
         name = self.held.name
         if self.perception_only:
-            in_hand = bool(self.arm.get_joint_state().position[5] > self.arm.gripper_closed + 0.05)
+            in_hand = bool(self._jaws_stopped())
         else:
             now = self.locate(name)
             in_hand = bool(now is not None and np.linalg.norm(now.position - self._tip()) < 0.05)
@@ -67,7 +67,7 @@ class PlacingMixin:
         tip_xy = xy - self.hand_offset
         z_hover = z_release + 0.05
         self.last_tilt = 0.0
-        self.kin.roll = float(arm.get_joint_targets()[4])
+        self.kin.roll = float(arm.get_joint_targets()[self.n_ik])
         sol = self.kin.solve_top_down(np.array([*tip_xy, z_hover]))
         if self.last_az is not None and sol is not None:
             # turn the wrist so the jaws point the way they did at the grasp: the object sits against the fixed pad, so its offset

@@ -28,6 +28,7 @@ class DemoRecorder:
     def __init__(self, root, arm, fps: int = 10, cameras=("overhead",), robot_type: str = "so101_sim", image_scale: float = 1.0):
         self.root, self.arm, self.fps, self.cameras = Path(root), arm, int(fps), tuple(cameras)
         self.robot_type, self.scale = robot_type, image_scale
+        self.joints = list(getattr(arm, "joint_names", JOINTS))
         (self.root / "meta").mkdir(parents=True, exist_ok=True)
         self.episodes: list[dict] = []
         self.tasks: dict[str, int] = {}
@@ -160,8 +161,8 @@ class DemoRecorder:
         (meta / "episodes.jsonl").write_text("".join(json.dumps(e) + "\n" for e in self.episodes))
         (meta / "tasks.jsonl").write_text("".join(json.dumps({"task_index": i, "task": t}) + "\n" for t, i in self.tasks.items()))
         feats = {
-            "observation.state": {"dtype": "float32", "shape": [6], "names": JOINTS},
-            "action": {"dtype": "float32", "shape": [6], "names": JOINTS},
+            "observation.state": {"dtype": "float32", "shape": [len(self.joints)], "names": self.joints},
+            "action": {"dtype": "float32", "shape": [len(self.joints)], "names": self.joints},
             "timestamp": {"dtype": "float32", "shape": [1], "names": None},
             "frame_index": {"dtype": "int64", "shape": [1], "names": None},
             "episode_index": {"dtype": "int64", "shape": [1], "names": None},

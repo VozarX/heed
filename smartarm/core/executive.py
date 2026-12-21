@@ -50,18 +50,27 @@ class Executive:
         recoveries: Mapping[FailureCode, str] | None = None,
         flat_objects=(),
         orderer=None,
+        on_event=None,
     ):
         self.skills = dict(skills)
         self.state = state
         self.replanner = replanner
         self.max_attempts = max_attempts
         self.max_replans = max_replans
+        self.on_event = on_event              # optional: on_event(kind, **fields) for a UI: 'relation' (key, state), 'replan' (failures, goal)
         self.orderer = orderer                # 2.8: reorders the relations that are ready at the same time (None = the planner's order)
         self.flat = frozenset(flat_objects)   # objects pushed, not picked (a card): in_region goals use push_to for them
         # failure code -> skill that may fix the cause; it gets the failed step's args. If it succeeds the
         # step is tried again even when its failure code is not retryable on its own. Add skills here as
         # the library grows (re-detect, re-grasp, ...); missing skills are simply skipped.
         self.recoveries = dict(recoveries) if recoveries is not None else {FailureCode.COLLISION: "nudge"}
+
+    def _emit(self, kind: str, **fields) -> None:
+        if self.on_event is not None:
+            try:
+                self.on_event(kind, **fields)
+            except Exception:       # a broken display must never stop the robot
+                pass
 
     # ---- one skill call -----------------------------------------------------------------
     def _call(self, name: str, args: dict) -> SkillResult:
@@ -123,6 +132,8 @@ class Executive:
     def run(self, goal: GoalGraph) -> Report:
         report = Report(goal=goal)
         report.skipped = [r for r in goal.relations if self.state.holds(r)[0]]
+        for r in report.skipped:
+            self._emit("relation", key=r.key(), state="met", note="already true")
         gave_up: set = set()      # failed since the last success; retried after anything else succeeds
         last_failures: list = []
         runs = 0
@@ -136,14 +147,18 @@ class Executive:
                 stuck = [r for r in goal.relations if not self.state.holds(r)[0]]
                 if stuck and self.replanner and report.replans < self.max_replans:
                     report.replans += 1
+                    self._emit("replan", failures=[f.to_text() for f in last_failures], stage="asking")
                     new_goal = self.replanner(goal, last_failures)
+                    self._emit("replan", failures=[], stage="answered", goal=None if new_goal is None else new_goal.to_dict())
                     if new_goal is not None:
                         goal, gave_up = new_goal, set()
                         report.goal = goal
                         continue
                 break
             runs += 1
+            self._emit("relation", key=pending[0].key(), state="running")
             ok, failures = self._achieve(pending[0], report)
+            self._emit("relation", key=pending[0].key(), state="met" if ok else "failed")
             if ok:
                 gave_up.clear()       # the scene changed (a blocked object may be free now): try everything again
             else:

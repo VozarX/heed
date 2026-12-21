@@ -1,0 +1,78 @@
+# UR5e profile (row 5.1), merged over configs/default.yaml: load_config(arm="ur5e") or HEED_ARM=ur5e.
+# Arm: MuJoCo Menagerie universal_robots_ur5e. Gripper: Menagerie robotiq_2f85 as a PLACEHOLDER until the lab's gripper is known (row 5.8).
+# Objects keep their real sizes; the table, spawn area, regions, containers and cameras are laid out for the UR5e's reach (~0.85 m).
+arm:
+  name: ur5e
+  joints:    [shoulder_pan_joint, shoulder_lift_joint, elbow_joint, wrist_1_joint, wrist_2_joint, wrist_3_joint, g_right_driver_joint]
+  actuators: [shoulder_pan, shoulder_lift, elbow, wrist_1, wrist_2, wrist_3, g_fingers_actuator]
+  gripper_ctrl_scale: 318.75    # Robotiq control 0-255 for driver joint 0-0.8 rad
+  gripper_open: 0.0             # the 2F-85 closes as the driver joint grows
+  gripper_closed: 0.8
+  tip_site: g_pinch             # between the fingertips
+  max_joint_speed: 1.0          # rad/s; the lab's PolyScope limits apply on the real arm (row 5.4)
+  home: [1.5708, -2.2, 2.3, -1.67, -1.5708, 0.0, 0.0]   # folded, turned to the arm's left (tip at x -0.13, y 0.24, z 0.21), gripper down and open: the table is clear for the overhead camera
+
+  grasp:
+    ik_joints: [shoulder_pan_joint, shoulder_lift_joint, elbow_joint, wrist_1_joint, wrist_2_joint]   # five joints: place the tip and keep the gripper pointing down
+    roll_joint: wrist_3_joint
+    tool_body: null
+    tool_axis_site: [0, 0, 1]     # g_pinch: z points along the fingers (down at home)
+    jaw_axis_site: [0, 1, 0]      # the fingers close along the site's y axis
+    ik_limits:                    # one elbow-up, wrist-down configuration (keeps the IK from winding the joints round)
+      shoulder_pan_joint: [-3.1, 3.1]
+      shoulder_lift_joint: [-3.1, 0.0]
+      elbow_joint: [0.0, 3.1]
+      wrist_1_joint: [-3.1, 0.0]
+      wrist_2_joint: [-3.1, 0.0]
+      wrist_3_joint: [-3.1, 3.1]
+    pan_offset: 0.0
+    fixed_pad: false              # both fingers move: the tip stands on the object
+    gap_mm: null
+    gap_curve: [[0.0, 81.5], [0.2, 64.3], [0.4, 43.1], [0.6, 20.5], [0.78, 0.3]]   # face-to-face gap vs driver joint, measured in the scene (Dec 20)
+    pad_suffixes: ["_pad1", "_pad2"]
+    clearance_bodies: null
+    gripper_body_prefix: g_
+    linked_gripper: true
+    min_clearance: 0.004
+    grasp_drop: -0.006            # tip 6 mm above the object's centre: the pads' lower edge then touches above the equator and pushes a round thin object down, not out
+    probe: [0.40, 0.0, 0.10]
+
+sim:
+  arm_model: assets/ur5e/ur5e.xml
+  gripper_model: assets/robotiq_2f85/2f85.xml
+  gripper_attach: {site: attachment_site, body: base_mount, prefix: g_}
+  base_quat: [1, 0, 0, 0]       # the Menagerie model faces -x at pan 0; turned so pan 0 faces the table (+x) as with the SO-101
+  arm_gain_scale: {kp: 10, kv: 3}   # stiffer arm servos: at the Menagerie gains the tip sags 5-10 mm, which is too much for the apple and banana
+  jaw_pads: false               # the 2F-85 has its own silicone pads
+  gripper_force: null           # keep the model's finger force
+
+  table:
+    center: [0.35, 0.0, -0.025]
+    half_size: [0.55, 0.70, 0.025]
+
+  regions:
+    left_half:  [0.20, 0.75, 0.05, 0.60]
+    right_half: [0.20, 0.75, -0.60, -0.05]
+    table_edge: [0.75, 0.88, -0.50, 0.50]
+    handoff:    [0.25, 0.40, -0.08, 0.08]
+
+  containers:
+    bowl: {center: [0.45, -0.40]}
+    bin:  {center: [0.45, 0.40]}
+
+  spawn:
+    origin: [0.0, 0.0]
+    radius: [0.30, 0.62]
+    azimuth_deg: [-45, 45]
+
+  cameras:
+    overhead:
+      fovy: 50
+      pos: [0.45, 0.0, 1.20]    # higher than for the SO-101 so the whole workspace fits
+    wrist:
+      parent: g_base
+      fovy: 65                  # Orbbec Gemini 305: depth FOV about 88 x 65 deg (640 x 420 gives that aspect); the bracket pose is still a placeholder
+      width: 640
+      height: 420
+      pos: [0.0, -0.10, 0.02]   # on the gripper body, 10 cm off its axis: fingertips at the bottom of the image (tuned visually Dec 20)
+      euler_deg: [180, 0, 0]    # looks along the gripper's approach axis

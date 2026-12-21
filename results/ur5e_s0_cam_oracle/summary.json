@@ -1,0 +1,31 @@
+{
+  "S0": {
+    "n": 40,
+    "successes": 33,
+    "rate": 0.825,
+    "ci": [
+      0.6804970794560755,
+      0.9125469700311694
+    ],
+    "mean_sim_seconds_success": 157.35151515151514,
+    "mean_placed": 5.825,
+    "failure_codes": {
+      "SLIPPED": 14,
+      "PLACED_OUTSIDE": 10,
+      "GRASP_MISSED": 12,
+      "NOT_DETECTED": 32
+    },
+    "unmet_objects": {
+      "blue_block": 3,
+      "green_block": 3,
+      "purple_block": 3
+    },
+    "errors": 0,
+    "camera": {
+      "agree": 36,
+      "n": 40,
+      "camera_says_tidy": 35,
+      "truth_reads": 0
+    }
+  }
+}

@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>HEED</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header id="bar">
+  <span class="brand">HEED</span>
+  <span class="chip" id="chip-llm"><i class="dot"></i><span>LLM</span></span>
+  <span class="chip" id="chip-stt"><i class="dot"></i><span>speech</span></span>
+  <span class="chip" id="chip-sim"><i class="dot"></i><span>simulator</span></span>
+  <span class="chip plain" id="chip-cost">$0.0000</span>
+  <span class="grow"></span>
+  <button id="stop" class="stop" title="Stops after the skill that is running">STOP</button>
+</header>
+
+<main>
+  <section id="col-chat">
+    <h2>Conversation</h2>
+    <div id="chat" class="scroll"></div>
+    <div id="inputrow">
+      <textarea id="box" rows="2" placeholder="Type a command, or hold the mic and speak. Example: tidy the table"></textarea>
+      <div class="btns">
+        <button id="mic" title="Hold to talk">🎤</button>
+        <button id="send" class="primary">Send</button>
+      </div>
+    </div>
+    <div class="opts">
+      <label><input type="checkbox" id="approve"> approve the plan before running</label>
+      <label><input type="checkbox" id="autosend" checked> send speech after 2 s</label>
+    </div>
+  </section>
+
+  <section id="col-plan">
+    <h2>Plan</h2>
+    <div id="plan"><div class="muted">No command yet.</div></div>
+    <div id="approvebar" hidden><button id="run" class="primary">Run</button> <button id="cancel">Cancel</button></div>
+    <h2>Execution log</h2>
+    <div id="log" class="scroll"></div>
+  </section>
+
+  <section id="col-view">
+    <h2>Live view</h2>
+    <img id="img-over" alt="overhead camera with the robot's view">
+    <div class="cap">overhead camera, with what the robot sees (outlines, names, jaw lines)</div>
+    <img id="img-third" alt="third person view">
+    <h2>Scene</h2>
+    <pre id="scene" class="muted"></pre>
+    <div class="reset">
+      seed <input id="seed" type="number" value="9600">
+      objects <input id="objects" type="text" value="hero" title="hero = all six, or a list: apple,banana,blue_block">
+      <button id="reset">Reset table</button>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <h2>What the LLM saw <span class="muted" id="calls-note"></span></h2>
+  <div id="calls-wrap">
+    <table id="calls"><thead><tr><th>#</th><th>turn</th><th>kind</th><th>model</th><th>tokens</th><th>seconds</th><th>cost</th></tr></thead><tbody></tbody></table>
+    <div id="call-detail"><div class="muted">Click a call to see the system prompt (with the scene), the conversation history, the raw reply, and what it cost.</div></div>
+  </div>
+</footer>
+<script src="/static/app.js"></script>
+</body>
+</html>

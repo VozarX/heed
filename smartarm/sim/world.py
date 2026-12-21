@@ -1,4 +1,4 @@
-"""MuJoCo tidy-table world: SO-101 on a table with a bowl, a bin, fruits and blocks.
+"""MuJoCo tidy-table world: an arm (SO-101 by default, or a profile from configs/arms/) on a table with a bowl, a bin, fruits and blocks.
 
 The scene is assembled in code (MjSpec) around the unmodified SO-101 model, so the
 official arm file stays untouched and the layout is driven by configs/default.yaml.
@@ -50,11 +50,25 @@ class SimWorld:
         self.containers: dict[str, dict] = {}
         self.regions: dict[str, tuple] = {k: tuple(v) for k, v in sim.get("regions", {}).items()}   # name -> (x0, x1, y0, y1), table coordinates
         self.model = self._build()
+        gains = self.cfg["sim"].get("arm_gain_scale")
+        if gains:
+            # the real UR5e is stiff and holds its own weight; the Menagerie servos (kp 500-2000) sag 5-10 mm under it. Scale stiffness and damping of the arm joints
+            m = self.model
+            for a in self.cfg["arm"]["actuators"][:-1]:
+                i = m.actuator(a).id
+                m.actuator_gainprm[i, 0] *= gains["kp"]
+                m.actuator_biasprm[i, 1] *= gains["kp"]
+                m.actuator_biasprm[i, 2] *= gains["kv"]
         self.data = mujoco.MjData(self.model)
         self._renderers: dict[tuple[int, int], mujoco.Renderer] = {}
-        self.arm_qpos = [self.model.joint(n).qposadr[0] for n in JOINT_NAMES]
-        self.arm_dof = [self.model.joint(n).dofadr[0] for n in JOINT_NAMES]
-        self.arm_act = [self.model.actuator(n).id for n in JOINT_NAMES]
+        arm = self.cfg["arm"]
+        self.joint_names = tuple(arm.get("joints", JOINT_NAMES))
+        self.arm_qpos = [self.model.joint(n).qposadr[0] for n in self.joint_names]
+        self.arm_dof = [self.model.joint(n).dofadr[0] for n in self.joint_names]
+        self.arm_act = [self.model.actuator(n).id for n in arm.get("actuators", self.joint_names)]
+        # actuator control = joint value x scale (1 everywhere but the gripper of some models: the Robotiq takes 0-255)
+        self.ctrl_scale = np.ones(len(self.joint_names))
+        self.ctrl_scale[-1] = float(arm.get("gripper_ctrl_scale", 1.0))
         # the first layout holds the seen objects only (a config with many novel objects cannot fit them all on the table at once)
         self.reset(self._seed, [n for n, o in self.object_cfg.items() if o.get("tier", "A") == "A"])
 
@@ -62,6 +76,12 @@ class SimWorld:
     def _build(self) -> mujoco.MjModel:
         sim = self.cfg["sim"]
         spec = self._spec = mujoco.MjSpec.from_file(str(REPO_ROOT / sim["arm_model"]))
+        if sim.get("base_quat"):
+            spec.body(sim.get("base_body", "base")).quat = sim["base_quat"]
+        if sim.get("gripper_model"):          # e.g. a Robotiq 2F-85 on the UR5e's flange
+            g = sim["gripper_attach"]
+            grip = mujoco.MjSpec.from_file(str(REPO_ROOT / sim["gripper_model"]))
+            spec.site(g["site"]).attach_body(grip.body(g["body"]), g.get("prefix", ""), "")
         spec.option.timestep = sim["timestep"]
         # grasp-stable friction: the default soft pyramidal cone lets held objects creep under load
         spec.option.cone = mujoco.mjtCone.mjCONE_ELLIPTIC
@@ -104,10 +124,12 @@ class SimWorld:
         spec.body(w["parent"]).add_camera(
             name="wrist", pos=w["pos"], quat=_euler_deg_to_quat(w["euler_deg"]), fovy=w["fovy"]
         )
-        self._add_jaw_pads(spec)
+        if sim.get("jaw_pads", True):
+            self._add_jaw_pads(spec)
         # a real gripper servo is current-limited; at its stall torque the sim crushes light objects
-        force = float(sim.get("gripper_force", 0.8))
-        spec.actuator("gripper").forcerange = [-force, force]
+        if sim.get("gripper_force") is not None:
+            force = float(sim["gripper_force"])
+            spec.actuator(self.cfg["arm"].get("actuators", JOINT_NAMES)[-1]).forcerange = [-force, force]
         return spec.compile()
 
     # Box pads on the two jaw fingers. The meshes' convex hulls fill in the gap between the fingers, so the
@@ -273,7 +295,7 @@ class SimWorld:
         mujoco.mj_resetData(self.model, self.data)
         home = np.array(self.cfg["arm"]["home"], float)
         self.data.qpos[self.arm_qpos] = home
-        self.data.ctrl[self.arm_act] = home
+        self.data.ctrl[self.arm_act] = home * self.ctrl_scale
         for name, (x, y, yaw) in self._sample_layout(rng, names).items():
             o = self.object_cfg[name]
             adr = self.model.joint(f"{name}_free").qposadr[0]
@@ -408,7 +430,7 @@ class SimWorld:
         geom = np.clip(seg[..., 0], 0, self.model.ngeom - 1)
         valid = seg[..., 1] == int(mujoco.mjtObj.mjOBJ_GEOM)
         m = self.model
-        arm_root = m.body_rootid[m.jnt_bodyid[m.joint(JOINT_NAMES[0]).id]]
+        arm_root = m.body_rootid[m.jnt_bodyid[m.joint(self.joint_names[0]).id]]
         return valid & (m.body_rootid[m.geom_bodyid[geom]] == arm_root)
 
     def render_without_objects(self, camera: str, depth: bool = False) -> CameraFrame:

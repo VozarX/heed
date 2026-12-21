@@ -162,7 +162,7 @@ class PushMixin:
         else:
             return SkillResult.fail("singulate", args, FailureCode.COLLISION, duration=self.world.data.time - t0,
                                     visual_diff=f"none of {len(plans)} pushes is possible: " + "; ".join(sorted(set(tried))))
-        self.arm.move_to_joints(self._full(self.home[:4], self.home[4], False))      # out of the camera's way
+        self.arm.move_to_joints(self._full(self.home[:self.n_ik], self.home[self.n_ik], False))      # out of the camera's way
         self.arm.wait(0.3)
         _f, after = self.scanner.scan()
         if any(o.ambiguous and o.parts for o in after):

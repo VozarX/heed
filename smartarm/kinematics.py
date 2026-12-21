@@ -19,20 +19,44 @@ def _skew(v):
 
 
 class ArmKinematics:
-    def __init__(self, model: mujoco.MjModel, site: str = "gripperframe", tool_body: str = "gripper"):
+    """Defaults describe the SO-101. Other arms pass their own joint names and frames (see ArmKinematics.from_cfg and the `grasp:` section of
+    configs/arms/<name>.yaml): `ik_joints` place the tip (and tilt the tool), `roll_joint` turns the gripper about its approach axis."""
+
+    def __init__(self, model: mujoco.MjModel, site: str = "gripperframe", tool_body: str = "gripper", ik_joints=POSITION_JOINTS,
+                 roll_joint: str = "wrist_roll", tool_axis_site=None, jaw_axis_site=None, limits=None, pan_offset: float = 0.0):
         self.model = model
         self.data = mujoco.MjData(model)  # scratch copy, private to the solver
         self.site = model.site(site).id
-        self.tool_body = model.body(tool_body).id
-        self.qadr = [model.joint(n).qposadr[0] for n in POSITION_JOINTS]
-        self.dadr = [model.joint(n).dofadr[0] for n in POSITION_JOINTS]
-        self.lo, self.hi = model.jnt_range[[model.joint(n).id for n in POSITION_JOINTS]].T
-        self.roll_adr = model.joint("wrist_roll").qposadr[0]
-        self.roll_lo, self.roll_hi = model.jnt_range[model.joint("wrist_roll").id]
+        self.tool_body = model.body(tool_body).id if tool_body else -1
+        self.tool_axis_site = None if tool_axis_site is None else np.asarray(tool_axis_site, float)     # tool approach axis in the site frame (None: -z of tool_body)
+        self.jaw_axis_site = np.asarray(jaw_axis_site if jaw_axis_site is not None else [0, 0, 1], float)  # axis the jaws close along, in the site frame
+        self.pan_offset = pan_offset
+        names = list(ik_joints)
+        self.qadr = [model.joint(n).qposadr[0] for n in names]
+        self.dadr = [model.joint(n).dofadr[0] for n in names]
+        self.lo, self.hi = (np.array(a, float) for a in model.jnt_range[[model.joint(n).id for n in names]].T)
+        limits = limits or {}
+        for i, n in enumerate(names):
+            if n in limits:
+                self.lo[i], self.hi[i] = limits[n]
+        self.roll_adr = model.joint(roll_joint).qposadr[0]
+        self.roll_lo, self.roll_hi = model.jnt_range[model.joint(roll_joint).id]
+        if roll_joint in limits:
+            self.roll_lo, self.roll_hi = limits[roll_joint]
         self.roll = 0.0  # wrist roll assumed by every IK call; set it before solving
+
+    @classmethod
+    def from_cfg(cls, model: mujoco.MjModel, cfg: dict) -> "ArmKinematics":
+        arm, g = cfg["arm"], cfg["arm"].get("grasp") or {}
+        return cls(model, site=arm.get("tip_site", "gripperframe"), tool_body=g.get("tool_body", "gripper"),
+                   ik_joints=g.get("ik_joints", POSITION_JOINTS), roll_joint=g.get("roll_joint", "wrist_roll"),
+                   tool_axis_site=g.get("tool_axis_site"), jaw_axis_site=g.get("jaw_axis_site"),
+                   limits=g.get("ik_limits"), pan_offset=g.get("pan_offset", 0.0))
 
     def tool_axis(self) -> np.ndarray:
         """Approach direction of the gripper (points from the wrist toward the fingertips)."""
+        if self.tool_axis_site is not None:
+            return self.data.site_xmat[self.site].reshape(3, 3) @ self.tool_axis_site
         return -self.data.xmat[self.tool_body].reshape(3, 3)[:, 2]
 
     def tip_and_axis(self, q4: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -88,7 +112,7 @@ class ArmKinematics:
         self.data.qpos[self.qadr] = q4
         self.data.qpos[self.roll_adr] = roll
         mujoco.mj_kinematics(self.model, self.data)
-        return self.data.site_xmat[self.site].reshape(3, 3)[:, 2].copy()
+        return self.data.site_xmat[self.site].reshape(3, 3) @ self.jaw_axis_site
 
     def roll_for_azimuth(self, q4: np.ndarray, azimuths, near: float = 0.0, signed: bool = False) -> tuple[float, float]:
         """Wrist roll that makes the jaws close along one of the horizontal directions `azimuths` (rad).
@@ -138,7 +162,8 @@ class ArmKinematics:
         down = np.array([0, 0, -1.0])
         best: tuple[np.ndarray, float] | None = None
         for _ in range(restarts):
-            q = np.array([math.atan2(target[1], target[0]), *rng.uniform(self.lo[1:], self.hi[1:]) * 0.7])
+            q = np.array([math.atan2(target[1], target[0]) + self.pan_offset, *rng.uniform(self.lo[1:], self.hi[1:]) * 0.7])
+            q[0] = np.clip(q[0], self.lo[0], self.hi[0])
             q = self._descend(q, target, prefer_upright, iters)
             tip, a = self.tip_and_axis(q)
             if np.linalg.norm(target - tip) < tol:
