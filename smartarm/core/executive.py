@@ -51,8 +51,10 @@ class Executive:
         flat_objects=(),
         orderer=None,
         on_event=None,
+        dossier=None,
     ):
         self.skills = dict(skills)
+        self.dossier = dossier                # 2.13: preconditions before each skill, evidence on each verdict, text for the replanner
         self.state = state
         self.replanner = replanner
         self.max_attempts = max_attempts
@@ -98,7 +100,9 @@ class Executive:
         for attempt in range(1, self.max_attempts + 1):
             failed = None
             for name, args in decompose(relation, self.flat):
-                result = self._call(name, args)
+                result = self.dossier.check(name, args) if self.dossier else None
+                if result is None:
+                    result = self._call(name, args)
                 result.attempts = attempt
                 report.results.append(result)
                 if not result.succeeded:
@@ -107,11 +111,14 @@ class Executive:
             if failed is None:
                 holds, conf = self.state.holds(relation)
                 if holds:
+                    if self.dossier and report.results:
+                        report.results[-1].evidence = report.results[-1].evidence or self.dossier.evidence(relation)
                     return True, failures
                 failed = SkillResult.fail(
                     "verify", {"relation": relation.key()}, FailureCode.PLACED_OUTSIDE,
                     post={relation.key(): (False, conf)}, attempts=attempt,
                     visual_diff=f"skills finished but {relation.key()} is not true",
+                    evidence=self.dossier.evidence(relation) if self.dossier else "",
                 )
                 report.results.append(failed)
             failures.append(failed)
@@ -131,6 +138,8 @@ class Executive:
     # ---- the whole goal -----------------------------------------------------------------
     def run(self, goal: GoalGraph) -> Report:
         report = Report(goal=goal)
+        if self.dossier:
+            self.dossier.refresh(goal)
         report.skipped = [r for r in goal.relations if self.state.holds(r)[0]]
         for r in report.skipped:
             self._emit("relation", key=r.key(), state="met", note="already true")
@@ -159,6 +168,11 @@ class Executive:
             self._emit("relation", key=pending[0].key(), state="running")
             ok, failures = self._achieve(pending[0], report)
             self._emit("relation", key=pending[0].key(), state="met" if ok else "failed")
+            if self.dossier:
+                if not ok:
+                    self.dossier.mark_failed(pending[0])
+                self.dossier.refresh(goal)
+                self._emit("dossier", **self.dossier.to_dict())
             if ok:
                 gave_up.clear()       # the scene changed (a blocked object may be free now): try everything again
             else:

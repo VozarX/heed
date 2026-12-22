@@ -17,6 +17,7 @@ hero:
   purple_block: {shape_class: box,          split: held,  goal: bin}
 
 # NB: pencil, pen and straw are 80-90 mm long so that they fit the 110 x 90 mm bin; capsules thinner than 9 mm tunnel through the bin floor when dropped (contact artefact), so pencil and straw are 9 mm.
+# NB: coaster and tennis were 70 and 66 mm in the first held-out run (seeds 10000+) and failed TOO_WIDE for every method; resized to 56 mm for the second run (seeds 11000+), Dec 21.
 # NB: sizes are chosen so that every object fits the 2F-85 opening (81.5 mm) with the pick margin: a 76 mm sticky note or a 64 mm mug is out of range for this gripper.
 objects:
   # ---- thin_long -------------------------------------------------------------------------------------------------------
@@ -29,8 +30,8 @@ objects:
      parts: [{shape: cylinder, size: [0.012, 0.001], pos: [0, 0, 0]}]}
   - {name: card,   shape_class: flat, split: train, kind: box, size: [0.043, 0.027, 0.0015], mass: 0.005, rgba: [0.85, 0.85, 0.92, 1], goal: bin}
   - {name: sticky_pad, shape_class: flat, split: train, kind: box, size: [0.030, 0.030, 0.003], mass: 0.02, rgba: [1.0, 0.90, 0.30, 1], goal: bin}
-  - {name: coaster, shape_class: flat, split: held, kind: compound, size: [0.035, 0.035, 0.002], rest_z: 0.002, mass: 0.03, rgba: [0.35, 0.25, 0.20, 1], goal: bin,
-     parts: [{shape: cylinder, size: [0.035, 0.002], pos: [0, 0, 0]}]}
+  - {name: coaster, shape_class: flat, split: held, kind: compound, size: [0.028, 0.028, 0.002], rest_z: 0.002, mass: 0.03, rgba: [0.35, 0.25, 0.20, 1], goal: bin,
+     parts: [{shape: cylinder, size: [0.028, 0.002], pos: [0, 0, 0]}]}
   # ---- small_round -----------------------------------------------------------------------------------------------------
   - {name: marble, shape_class: small_round, split: train, kind: sphere, size: [0.008],  mass: 0.01, rgba: [0.20, 0.50, 0.85, 1], goal: bowl}
   - {name: cherry, shape_class: small_round, split: train, kind: sphere, size: [0.011],  mass: 0.01, rgba: [0.65, 0.05, 0.12, 1], goal: bowl}
@@ -38,7 +39,7 @@ objects:
   # ---- medium_round (apple and orange are the hero objects) ------------------------------------------------------------
   - {name: ball,   shape_class: medium_round, split: train, kind: sphere, size: [0.030], mass: 0.04, rgba: [0.20, 0.75, 0.45, 1], goal: bowl}
   - {name: lemon,  shape_class: medium_round, split: train, kind: sphere, size: [0.0195], mass: 0.05, rgba: [0.95, 0.90, 0.15, 1], goal: bowl}
-  - {name: tennis, shape_class: medium_round, split: held,  kind: sphere, size: [0.033], mass: 0.057, rgba: [0.75, 0.90, 0.20, 1], goal: bowl}
+  - {name: tennis, shape_class: medium_round, split: held,  kind: sphere, size: [0.028], mass: 0.057, rgba: [0.75, 0.90, 0.20, 1], goal: bowl}
   # ---- box (blue and green block are the hero objects) -----------------------------------------------------------------
   - {name: dice,     shape_class: box, split: train, kind: box, size: [0.008, 0.008, 0.008],   mass: 0.01, rgba: [0.95, 0.95, 0.92, 1], goal: bin}
   - {name: matchbox, shape_class: box, split: train, kind: box, size: [0.026, 0.018, 0.009],   mass: 0.02, rgba: [0.80, 0.30, 0.15, 1], goal: bin}

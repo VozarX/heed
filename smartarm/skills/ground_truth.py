@@ -63,3 +63,25 @@ class GroundTruthState:
 
     def holds(self, relation: Relation) -> tuple[bool, float]:
         return check_truth(relation, self.world)
+
+    def where(self, name: str) -> str:
+        w = self.world
+        for c in w.containers:
+            if w.is_in_container(name, c):
+                return f"in the {c}"
+        return "on the table"
+
+    def evidence(self, relation: Relation) -> str:
+        """The numbers behind check_truth for the relations that have a simple measure."""
+        w = self.world
+        if relation.rel == "inside":
+            c, p = w.containers[relation.to], w.object_poses()[relation.obj].position
+            d = p[:2] - c["center"]
+            margin = (c["inner_radius"] - float(np.hypot(*d))) if c["shape"] == "circle" else float(np.min(c["inner_half"] - np.abs(d)))
+            return (f"{relation.obj} centre {abs(margin) * 100:.1f} cm {'inside' if margin >= 0 else 'outside'} the {relation.to} rim, "
+                    f"{(p[2] - c['floor_z']) * 100:.1f} cm above its floor")
+        if relation.rel in ("on", "in_region", "aligned"):
+            ps = w.object_poses()
+            names = list(relation.objs) or [relation.obj]
+            return "; ".join(f"{n} at x={ps[n].position[0]:.2f} y={ps[n].position[1]:.2f} z={ps[n].position[2]:.3f}" for n in names if n in ps)
+        return ""

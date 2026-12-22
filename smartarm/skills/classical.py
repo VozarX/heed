@@ -81,9 +81,28 @@ class ClassicalSkills(PlacingMixin, PushMixin):
         if wl.get("enabled"):
             from smartarm.perception.wrist_look import WristLook
             self.wrist_look = WristLook(self, **{k: v for k, v in wl.items() if k != "enabled"})
-        tp = {"max_height": 0.015, "margin": 0.011, "close_s": 0.7, "carry_speed": 0.33, "release_lower": 0.02, **(self.grasp_cfg.get("table_pinch") or {})}
+        tp = {"max_height": 0.015, "margin": 0.011, "close_s": 0.7, "carry_speed": 0.33, "carry_speed_flat": 0.15, "flat_height": 0.006, "carry_speed_small": 0.5, "small_height": 0.025, "release_lower": 0.02, **(self.grasp_cfg.get("table_pinch") or {})}
         self.table_pinch = tp if self.grasp_cfg.get("table_pinch", True) is not False else None
         self.plan_failure = ""
+
+    def holding(self) -> str | None:
+        """Name of the object the gripper holds, or None (the dossier's gripper precondition)."""
+        return self.held.name if self.held is not None else None
+
+    def can_reach(self, est) -> bool:
+        """Is the object out of the arm's reach altogether? Plans the way `pick` does (same hover height) without moving. A plan that fails because
+        a neighbour is in the way counts as reachable: that is `pick`'s COLLISION case, which has its own recovery (nudge)."""
+        roll, fail, az = self.kin.roll, self.plan_failure, self.last_az
+        try:
+            thin = self.table_pinch and 2 * est.half_height <= self.table_pinch["max_height"]
+            floor = self._floor_under(est.position[:2])
+            z_grasp = (self.jaw_clearance + self.table_pinch["margin"] + floor) if thin else max(est.position[2] - self.grasp_drop, self.jaw_clearance + 0.004 + floor)
+            plan = self._plan_grasp(est, z_grasp + self.hover)
+            if plan is not None and plan[4] <= self.max_tilt:
+                return True
+            return bool(self.plan_failure.startswith("blocked"))
+        finally:
+            self.kin.roll, self.plan_failure, self.last_az = roll, fail, az
 
     def plan_locate(self, name: str):
         """Target pose for planning: perception if one was given, else the same source as `locate`."""
@@ -409,7 +428,8 @@ class ClassicalSkills(PlacingMixin, PushMixin):
         arm.wait(0.6)
         up = down[::-1]
         self._held_thin = bool(thin)
-        with self._carry_speed(thin):
+        self._held_scale = self._carry_scale(est)
+        with self._carry_speed(self._held_scale):
             arm.follow_path([self._full(q, roll, False) for q in [*up, q_hover]], duration=1.5)
         arm.wait(0.5)
 
@@ -421,7 +441,8 @@ class ClassicalSkills(PlacingMixin, PushMixin):
         held_truth = None if self.perception_only else bool(lifted and near and jaws_on_object)     # ground truth: sim-only, reported and compared with the scan
         scan_note = ""
         if self.scanner is not None:
-            held, gone = self._verify_lift(est, jaws_on_object)
+            with self._carry_speed(self._held_scale):          # the carry to the home pose throws a thinly pinched object out just as the carry to the container does
+                held, gone = self._verify_lift(est, jaws_on_object)
             scan_note = ", re-scan: " + ("not scanned" if gone is None else "blob gone" if gone else "still on the table")
         else:
             held = held_truth
@@ -461,10 +482,22 @@ class ClassicalSkills(PlacingMixin, PushMixin):
         if np.linalg.norm(c.centroid[:2] - est.position[:2]) < 0.03:
             self.label_log.save(kind, name, frame, c, **meta)
 
-    def _carry_speed(self, slow: bool):
-        """Slow joint speed while a thinly pinched object (pencil, card, coin) is in the jaws: a fast carry throws it out of the grip."""
+    def _carry_scale(self, est) -> float:
+        tp = self.table_pinch
+        if not tp:
+            return 1.0
+        h = 2 * est.half_height
+        if h <= tp["flat_height"]:
+            return float(tp["carry_speed_flat"])
+        if h <= tp["max_height"]:
+            return float(tp["carry_speed"])
+        ball = est.kind == "sphere" or (est.half_length > 0 and est.half_length < 1.3 * est.half_width and est.half_height > 0.7 * est.half_width)
+        return float(tp["carry_speed_small"]) if (ball and h <= tp["small_height"]) else 1.0     # a small ball sits loosely between the pads and is thrown out by a fast carry
+
+    def _carry_speed(self, scale: float):
+        """Slow joint speed while a thinly pinched object (pencil, card, coin) is in the jaws: a fast carry throws it out of the grip; discs under 6 mm need it slower still."""
         import contextlib
-        arm, scale = self.arm, float(self.table_pinch["carry_speed"]) if self.table_pinch else 1.0
+        arm, slow = self.arm, scale < 1.0
 
         @contextlib.contextmanager
         def cm():
@@ -478,7 +511,7 @@ class ClassicalSkills(PlacingMixin, PushMixin):
         return cm()
 
     def place(self, args: dict) -> SkillResult:
-        with self._carry_speed(getattr(self, "_held_thin", False)):
+        with self._carry_speed(getattr(self, "_held_scale", 1.0)):
             return self._place(args)
 
     def _place(self, args: dict) -> SkillResult:

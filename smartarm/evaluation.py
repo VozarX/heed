@@ -200,7 +200,9 @@ def run_episode(split: str, seed: int, base_cfg: dict | None = None, perception:
         if perception:
             sk, model, ex = _camera_stack(arm, world, perception)
         else:
-            ex = Executive(sk.as_dict(), GroundTruthState(world))
+            gt = GroundTruthState(world)
+            from .tasks import ground_truth_dossier
+            ex = Executive(sk.as_dict(), gt, dossier=ground_truth_dossier(gt, sk))
         if order and order != "naive":     # 2.8: which ready relation to try first
             from .core.ordering import make_orderer, sim_hints
             if perception:

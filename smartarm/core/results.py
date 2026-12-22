@@ -25,6 +25,7 @@ class FailureCode(str, Enum):
     TIMEOUT = "TIMEOUT"
     TOO_WIDE = "TOO_WIDE"              # narrowest side is wider than the jaws open
     OBJECT_MOVED = "OBJECT_MOVED"      # something moved that the plan did not expect
+    PRECONDITION = "PRECONDITION"      # a check before the skill failed (gripper not empty, nothing held, ...); nothing moved
     NO_SKILL = "NO_SKILL"              # the goal needs a skill this system does not have yet (pour, pull, ...)
     ERROR = "ERROR"                    # a bug or exception inside a skill
 
@@ -59,6 +60,7 @@ class SkillResult:
     duration: float = 0.0             # seconds (simulated time in simulation)
     visual_diff: str = ""             # one sentence on what changed
     retry_suggestion: str = ""
+    evidence: str = ""                # the numbers behind the verdict, e.g. "centroid 2.1 cm inside the bin rim" (row 2.13)
 
     def __post_init__(self):
         self.status = Status(self.status)
@@ -115,6 +117,7 @@ class SkillResult:
             "duration": round(self.duration, 3),
             "visual_diff": self.visual_diff,
             "retry_suggestion": self.retry_suggestion,
+            "evidence": self.evidence,
         }
 
     @classmethod
@@ -129,5 +132,5 @@ class SkillResult:
         call = f"{self.skill}({', '.join(str(v) for v in self.args.values())})"
         head = f"{call}: {self.status.value}" + (f" {self.failure_code.value}" if self.failure_code else "")
         facts = "; ".join(f"{k}={'true' if v else 'false'} ({c:.2f})" for k, (v, c) in self.post.items())
-        parts = [head] + ([facts] if facts else []) + ([self.visual_diff] if self.visual_diff else [])
+        parts = [head] + ([facts] if facts else []) + ([self.visual_diff] if self.visual_diff else []) + ([f"evidence: {self.evidence}"] if self.evidence else [])
         return ". ".join(parts)

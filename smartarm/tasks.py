@@ -72,6 +72,15 @@ TASKS = {t.id: t for t in (
 ORDER = list(TASKS)
 
 
+def ground_truth_dossier(gt, sk):
+    """Row 2.13: the dossier for a ground-truth run. HEED_DOSSIER=0 switches it off (for before/after comparisons)."""
+    import os
+    from .core import Dossier
+    if os.environ.get("HEED_DOSSIER", "1") == "0":
+        return None
+    return Dossier(gt, locate=sk.locate, holding=sk.holding, reach=sk.can_reach)
+
+
 def task_seed(task_id: str, i: int) -> int:
     return S8_BASE + 10 * ORDER.index(task_id) + i
 
@@ -135,7 +144,8 @@ def run_task_episode(task_id: str, i: int, perception: dict | None = None) -> di
             row["names_from"] = p["namer"]
         else:
             sk = ClassicalSkills(arm)
-            ex = Executive(sk.as_dict(), GroundTruthState(world), flat_objects=task.flat)
+            gt = GroundTruthState(world)
+            ex = Executive(sk.as_dict(), gt, flat_objects=task.flat, dossier=ground_truth_dossier(gt, sk))
         sk.recover({})
         t0 = world.data.time
         rep = ex.run(goal)

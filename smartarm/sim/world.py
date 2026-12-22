@@ -41,6 +41,11 @@ def _euler_deg_to_quat(euler_deg):
     return q
 
 
+# The container floors are 4 mm thick on top of the table; thin objects (a pencil, a coin) dropped on a 4 mm slab sank through it. The slab now reaches 2 cm below the
+# table surface (hidden by the table; the top, and so every height the skills use, is unchanged).
+FLOOR_DEPTH = 0.02
+
+
 class SimWorld:
     def __init__(self, cfg: dict | None = None, seed: int | None = None):
         self.cfg = cfg or load_config()
@@ -166,7 +171,7 @@ class SimWorld:
         n = 14
         wb.add_geom(
             name="bowl_floor", type=mujoco.mjtGeom.mjGEOM_CYLINDER,
-            size=[r0 + th, floor_top / 2, 0], pos=[cx, cy, floor_top / 2], rgba=c["rgba"],
+            size=[r0 + th, (floor_top + FLOOR_DEPTH) / 2, 0], pos=[cx, cy, (floor_top - FLOOR_DEPTH) / 2], rgba=c["rgba"],
         )
         half_w = math.pi * r_rim / n * 1.15
         for k in range(n):
@@ -190,7 +195,7 @@ class SimWorld:
         floor_top = 0.004
         wb.add_geom(
             name="bin_floor", type=mujoco.mjtGeom.mjGEOM_BOX,
-            size=[hx + th, hy + th, floor_top / 2], pos=[cx, cy, floor_top / 2], rgba=c["rgba"],
+            size=[hx + th, hy + th, (floor_top + FLOOR_DEPTH) / 2], pos=[cx, cy, (floor_top - FLOOR_DEPTH) / 2], rgba=c["rgba"],
         )
         z = floor_top + h / 2
         for name, size, off in (

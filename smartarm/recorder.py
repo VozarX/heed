@@ -24,6 +24,16 @@ CODEBASE_VERSION = "v2.1"
 JOINTS = ["shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll", "gripper"]
 
 
+def step_text(skill: str, args: dict) -> str:
+    """The Executive's step wording for one skill call; this is the task string a VLA is trained on (row 3.3)."""
+    name = lambda k: str(args.get(k, "")).replace("_", " ")
+    if skill == "pick":
+        return f"pick up the {name('object')}"
+    if skill == "place":
+        return f"put it in the {name('container')}"
+    return skill if not args else f"{skill} " + " ".join(name(k) for k in args)
+
+
 class DemoRecorder:
     def __init__(self, root, arm, fps: int = 10, cameras=("overhead",), robot_type: str = "so101_sim", image_scale: float = 1.0):
         self.root, self.arm, self.fps, self.cameras = Path(root), arm, int(fps), tuple(cameras)
@@ -35,6 +45,8 @@ class DemoRecorder:
         self.total_frames = 0
         self._ep = None
         self._orig_wait = None
+        self.tier = "scripted"          # who produced the actions: scripted | classical | vla | human
+        self.takeover = False           # set True when a human or the classical tier took over from a VLA
         self._load_existing()
 
     # ---- existing dataset (append across runs) -------------------------------------------------
@@ -74,7 +86,13 @@ class DemoRecorder:
         n = len(ep["state"])
         self._write_parquet(idx, ep, n)
         self._write_videos(idx, ep)
-        rec = dict(episode_index=idx, tasks=[ep["task"]], length=n, success=bool(success), skills=ep["segments"], **ep["meta"], **meta)
+        failures = [g["failure"] for g in ep["segments"] if g.get("failure")]
+        rec = dict(episode_index=idx, tasks=[ep["task"]], length=n, success=bool(success), skills=ep["segments"],
+                   outcome="success" if success else "failure",
+                   failure_code=failures[-1] if (failures and not success) else None,
+                   duration_s=round(n / self.fps, 3),
+                   takeover=any(g.get("takeover") for g in ep["segments"]) or bool(self.takeover),
+                   tier=self.tier, **ep["meta"], **meta)
         self.episodes.append(rec)
         self.total_frames += n
         self._write_meta()
@@ -118,9 +136,18 @@ class DemoRecorder:
                 start = len(ep["state"]) - 1 if ep else 0     # the frame showing the scene as the skill begins
                 r = fn(args)
                 if self._ep is not None:
-                    self._ep["segments"].append(dict(skill=name, args=dict(args), start=start, end=len(self._ep["state"]) - 1,
-                                                     success=bool(r.succeeded),
-                                                     failure=r.failure_code.value if getattr(r, "failure_code", None) else None))
+                    n_end = len(self._ep["state"]) - 1
+                    self._ep["segments"].append(dict(
+                        skill=name, args=dict(args), start=start, end=n_end,
+                        success=bool(r.succeeded),
+                        failure=r.failure_code.value if getattr(r, "failure_code", None) else None,
+                        # outcome fields for tagged training (row 3.9) and the evaluation (row 4.12)
+                        step=step_text(name, args),
+                        duration_s=round((n_end - start) / self.fps, 3),
+                        status=r.status.value if getattr(r, "status", None) else None,
+                        verdict={k: [bool(v[0]), round(float(v[1]), 3)] for k, v in (getattr(r, "post", None) or {}).items()},
+                        takeover=bool(self.takeover),
+                        tier=self.tier))
                 return r
             return run
         return {k: make(k, f) for k, f in skills.items()}

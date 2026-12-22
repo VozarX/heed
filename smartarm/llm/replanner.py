@@ -46,6 +46,7 @@ class LLMReplanner:
     scene_fn: object                 # () -> SceneDescription of the table now
     history: list = field(default_factory=list)
     said: list = field(default_factory=list)       # what the model told the person, in order
+    dossier_fn: object = None        # () -> str, the Executive's dossier (row 2.13): plan status, verified object states, gripper
     calls: int = 0
     tokens: int = 0
     cost_usd: float = 0.0
@@ -57,7 +58,10 @@ class LLMReplanner:
         self.calls += 1
         scene = self.scene_fn()
         turns = list(self.history) + [("user", self.request), ("assistant", json.dumps(goal.to_dict()))]
-        plan = self.planner.plan(failure_text(real) + FEEDBACK, scene, history=turns)
+        text = failure_text(real) + FEEDBACK
+        if self.dossier_fn is not None:
+            text = "State record (from checks, not from what the skills reported):\n" + self.dossier_fn() + "\n\n" + text
+        plan = self.planner.plan(text, scene, history=turns)
         self.tokens += plan.prompt_tokens + plan.completion_tokens
         self.cost_usd += plan.cost_usd
         if plan.say:

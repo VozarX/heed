@@ -17,7 +17,7 @@ import traceback
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ..core import GoalGraph
+from ..core import Dossier, GoalGraph
 from ..session import Session, Stopped
 from .events import EventBus, Scrubber
 from .hooks import FrameSampler, RecordingClient, StopFlag, wrap_skills
@@ -318,7 +318,8 @@ def sim_stack(objects: str | None = None, seed: int = 9600, perception: bool = F
         positions = lambda: {k: tuple(v) for k, v in model.xy.items()}
     else:
         sk = ClassicalSkills(arm)
-        ex = Executive(sk.as_dict(), GroundTruthState(world))
+        gt = GroundTruthState(world)
+        ex = Executive(sk.as_dict(), gt, dossier=Dossier(gt, locate=sk.locate, holding=sk.holding, reach=sk.can_reach))
         scene_fn = lambda: SceneDescription.from_truth(world, names=state["names"])
         positions = lambda: {n: tuple(p.position[:2]) for n, p in world.object_poses().items()}
     ex.max_replans = replans

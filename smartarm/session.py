@@ -102,7 +102,9 @@ class Session:
         if self.positions_fn is not None and self.order != "naive":
             from .core.ordering import make_orderer
             self.ex.orderer = make_orderer(self.order, self.positions_fn, lambda: hints)
-        rp = LLMReplanner(self.planner, sentence, self.scene_fn, history=list(self.history[:-2]))
+        dossier = getattr(self.ex, "dossier", None)
+        rp = LLMReplanner(self.planner, sentence, self.scene_fn, history=list(self.history[:-2]),
+                          dossier_fn=dossier.to_text if dossier is not None else None)
         self.ex.replanner = rp
         t0 = self.now()
         try:

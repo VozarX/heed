@@ -100,3 +100,14 @@ def test_merge_keeps_seed_order_and_reindexes(pick_and_place, tmp_path):
     assert r.returncode == 0, r.stderr
     info = json.loads((out / "meta" / "info.json").read_text())
     assert info["total_episodes"] == 1 and info["splits"] == {"train": "0:1", "val": "1:1"}
+
+
+def test_episode_and_segment_carry_outcome_fields(pick_and_place):
+    """Row 3.9 needs outcome, duration, step text and a takeover flag on every episode and skill segment."""
+    from smartarm.recorder import step_text
+    assert step_text("pick", {"object": "blue_block"}) == "pick up the blue block"
+    assert step_text("place", {"container": "bowl"}) == "put it in the bowl"
+    ep = pick_and_place["pick"][1]
+    assert ep["outcome"] in ("success", "failure") and ep["duration_s"] > 0 and ep["takeover"] is False and ep["tier"] == "scripted"
+    seg = ep["skills"][0]
+    assert seg["step"] and seg["duration_s"] > 0 and seg["status"] and "verdict" in seg and seg["takeover"] is False
