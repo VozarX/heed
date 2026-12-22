@@ -53,3 +53,30 @@ Train 2000-2799, validation 2800-2899 (episodes with seed >= 2800 are `val`). Ev
 - Wide containers are larger than the default; mixing both is on purpose, but real bowls and bins must match one of them.
 
 Code version: record the commit hash after the scripts are committed (`git rev-parse --short HEAD`).
+
+---
+
+# UR5e sim demo dataset v1 (row 3.2b), recorded Dec 22-23, 2026
+
+Same recorder, format and seed discipline as v1 above, in the UR5e scene (UR5e + Robotiq 2F-85 placeholder). Code: `scripts/record_skills.py --arm ur5e --objects mixed --prompts step`,
+run by `scripts/record_all_ur5e.sh` (4 workers, about 9 hours on an Intel Ultra 7 255H laptop; 81-88 s per pick attempt with four running).
+
+| | Episodes | Train / validation | Frames |
+| --- | --- | --- | --- |
+| `ur5e_pick_v1` | 715 | 653 / 62 | 202,963 |
+| `ur5e_place_v1` | 453 | 417 / 36 | 138,276 |
+
+- **Format:** 30 fps, overhead (240x320) and wrist (210x320) video, `observation.state` and `action` 7-dim (six joints + gripper driver joint, 0 open to 0.8 closed), robot type `ur5e_sim`.
+  Converted to LeRobot v3.0 (`datasets/ur5e_*_v1_v3`); `scripts/lerobot_check.py --smolvla` passed on both (CPU forward pass, loss 0.207 pick and 0.271 place, camera rename overhead->camera1, wrist->camera2, 50-step chunks).
+- **Objects (23):** the six hero objects plus the 17 TRAIN-split objects of the shape suite (`configs/shape_suite.yaml`): pencil, pen, chalk, coin, card, sticky pad, marble, cherry, ball, lemon, dice,
+  matchbox, snack box, bottle, candle, mug, dumbbell. The suite's held-out objects (straw, coaster, grape, tennis ball, brick, spray, L-block) are never recorded.
+  **purple_block is a hero object and is in the demos although the suite lists it as held out: exclude it from any held-out claim.**
+- **Task strings:** the Executive's step text, one episode per skill call: 23 pick strings ("pick up the pencil") and 2 place strings ("put it in the bowl", "put it in the bin"; the held object is not named).
+- **Scene per seed:** the target cycles over the 23 objects; 1-5 other objects from the same 23 on the table; default or wide containers. Train seeds 2000-2799, validation 2800-2899.
+- **Locator:** exact poses with the suite's size and heading estimate (`ShapeTruth`), the same stand-in the shape suite's truth mode uses. Skills: the classical pick and place with the table pinch for thin objects; no wrist look.
+- **Fields on every episode and skill segment:** outcome, failure code, duration, step text, per-relation verdict with confidence, takeover flag, tier (`scripted`). Only successful episodes were saved, so every row says success; the fields matter for the VLA runs of row 3.9.
+- **Yield:** per-object train demos 27-31 for pick and 18-21 for place for most objects. Thin ones: marble 12 pick / 7 place, coin 23 / 15, candle 12 place.
+- **Not done:** the open-loop replay check (as for v1: replay the recorded actions alone and see the outcome) has not been run on this set; the code commit hash is not recorded.
+
+Limits that apply on top of the list above: the gripper model is a placeholder until the lab confirms its model (row 5.8), the wrist camera mount is a placeholder, and the demos come from the classical skills'
+ground-truth poses, so a VLA trained on them can at best match the classical tier on the objects the classical tier handles; the thin and fiddly objects (marble, coin) have both fewer demos and a lower scripted success rate.
