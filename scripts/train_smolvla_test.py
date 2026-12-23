@@ -16,6 +16,8 @@ from pathlib import Path
 
 import torch
 
+# v3 packs many episodes into one video; the episode offsets are float32, so at ~6700 s into a file a timestamp is off by up to 0.0005 s: allow a third of a frame (1/30 s apart)
+TOLERANCE_S = 0.01
 RENAME = {"observation.images.overhead": "observation.images.camera1", "observation.images.wrist": "observation.images.camera2"}
 
 
@@ -48,8 +50,8 @@ def main() -> None:
         print("could not override the feature shapes:", e)
 
     root = Path(a.root)
-    dts = resolve_delta_timestamps(policy.config, LeRobotDataset("local/heed", root=root, video_backend="pyav").meta)
-    ds = LeRobotDataset("local/heed", root=root, video_backend="pyav", delta_timestamps=dts)
+    dts = resolve_delta_timestamps(policy.config, LeRobotDataset("local/heed", root=root, video_backend="pyav", tolerance_s=0.01).meta)
+    ds = LeRobotDataset("local/heed", root=root, video_backend="pyav", tolerance_s=0.01, delta_timestamps=dts)
     pre, post = make_pre_post_processors(policy.config, "lerobot/smolvla_base", dataset_stats=ds.meta.stats,
                                          preprocessor_overrides={"device_processor": {"device": dev}, "rename_observations_processor": {"rename_map": RENAME}})
     dl = torch.utils.data.DataLoader(ds, batch_size=a.batch, shuffle=True, num_workers=a.workers, drop_last=True)
