@@ -1,0 +1,59 @@
+# An object whose name contains one of these is never moved, whoever asks. One per line, singular is enough. Read at every start.
+# Lines with ! are exceptions: things that only sound alive. Left out because they are usually something else on a table: mouse, fish, chicken, crab.
+
+person
+human
+man
+woman
+child
+kid
+baby
+toddler
+boy
+girl
+people
+hand
+finger
+thumb
+arm
+elbow
+foot
+toe
+leg
+face
+head
+animal
+pet
+cat
+kitten
+dog
+puppy
+bird
+parrot
+hamster
+guinea pig
+rabbit
+rat
+turtle
+tortoise
+lizard
+snake
+frog
+insect
+spider
+butterfly
+
+!hand cream
+!hand soap
+!hand sanitizer
+!hand towel
+!face mask
+!face cream
+!head of garlic
+!baby bottle
+!baby wipe
+!baby food
+!cat food
+!dog food
+!pet food
+!bird seed

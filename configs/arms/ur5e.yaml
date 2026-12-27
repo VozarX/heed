@@ -69,10 +69,12 @@ sim:
     overhead:
       fovy: 50
       pos: [0.45, 0.0, 1.20]    # higher than for the SO-101 so the whole workspace fits
+      crop: [94, 118, 552, 460]   # work area (spawn fan + both container presets, 5 cm margin), from smartarm.camera_crop.workspace_box; used only with --crop
+      crop_size: [448, 336]       # what the policy gets: about 2x the pixels per metre of the old half-size full view
     wrist:
       parent: g_base
       fovy: 65                  # Orbbec Gemini 305: depth FOV about 88 x 65 deg (640 x 420 gives that aspect); the bracket pose is still a placeholder
       width: 640
       height: 420
-      pos: [0.0, -0.10, 0.02]   # on the gripper body, 10 cm off its axis: fingertips at the bottom of the image (tuned visually Dec 20)
-      euler_deg: [180, 0, 0]    # looks along the gripper's approach axis
+      pos: [0.09, 0.0, 0.02]            # beside the jaws (they close along y), 9 cm off the gripper axis
+      euler_deg: [180.0, 35.8, -90.0]   # tilted in at the grasp point, 14.5 cm ahead: both fingers frame the object (Dec 24; the old mount never showed the fingers)

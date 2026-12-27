@@ -148,6 +148,20 @@ llm:
       extra_body: {thinking: {type: disabled}}   # no reasoning pass for routine plans; if the API rejects it run llm_check --no-extra and delete this line
       timeout: 60
       price_per_mtok: [0.30, 1.20]    # [input, output] USD per million tokens, deepseek-flash peak rate, cache miss (the worst case; off-peak is half)
+    qwen:                              # planner that sees (row 5.5); the key and the address are per region, DASHSCOPE_BASE_URL in .env overrides the address
+      base_url: https://dashscope.aliyuncs.com/compatible-mode/v1      # Beijing; Singapore: https://dashscope-intl.aliyuncs.com/compatible-mode/v1
+      model: qwen4-max
+      key_env: DASHSCOPE_API_KEY
+      extra_body: {enable_thinking: false}
+      timeout: 120
+      price_per_mtok: [1.50, 4.50]
+    gemini:                            # not offered in mainland China or Hong Kong (ai.google.dev, available regions)
+      base_url: https://generativelanguage.googleapis.com/v1beta/openai
+      model: gemini-3.8-flash
+      key_env: GEMINI_API_KEY
+      extra_body: {reasoning_effort: minimal}
+      timeout: 120
+      price_per_mtok: [0.75, 3.75]     # through Dec 31, 2026; twice that from Jan 1, 2027
     ollama:                            # local fallback: `ollama pull qwen2.5:3b`, then HEED_LLM_PROVIDER=ollama
       base_url: http://localhost:11434/v1
       model: qwen2.5:3b

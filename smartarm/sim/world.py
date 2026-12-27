@@ -306,9 +306,15 @@ class SimWorld:
             adr = self.model.joint(f"{name}_free").qposadr[0]
             self.data.qpos[adr : adr + 3] = [x, y, o["_rest_z"] + 0.001]
             self.data.qpos[adr + 3 : adr + 7] = _qaxis([0, 0, 1], yaw)
+        # unused objects go under the table, where no camera sees them (they used to lie on the floor at the edge of the overhead view)
+        t = sim["table"]
+        tx, ty = t["center"][0], t["center"][1]
+        hx, hy = t["half_size"][0], t["half_size"][1]
+        under_z = t["center"][2] - t["half_size"][2] - 0.10
         for i, name in enumerate(n for n in self.object_cfg if names is not None and n not in names):
             adr = self.model.joint(f"{name}_free").qposadr[0]
-            self.data.qpos[adr : adr + 3] = [1.0 + 0.3 * (i % 8), 1.0 + 0.3 * (i // 8), -0.2]
+            gx, gy = i % 6, i // 6
+            self.data.qpos[adr : adr + 3] = [tx + hx * (-0.6 + 0.24 * gx), ty + hy * (-0.6 + 0.3 * gy), under_z]
         mujoco.mj_forward(self.model, self.data)
         self.step(sim["settle_seconds"])
         return self.object_poses()
@@ -422,6 +428,23 @@ class SimWorld:
         valid = seg[..., 1] == int(mujoco.mjtObj.mjOBJ_GEOM)
         body_of = np.where(valid, self.model.geom_bodyid[np.clip(geom, 0, self.model.ngeom - 1)], -1)
         return {n: body_of == self.model.body(f"obj_{n}").id for n in self.object_cfg}
+
+    def render_container_masks(self, camera: str) -> dict[str, np.ndarray]:
+        """Visible pixels of each container (its floor and walls, geoms named '<container>_...') from `camera`, from the simulator's labels.
+        The destination mark of a place episode (smartarm.marking); on the real arm the containers are fixtures with known outlines."""
+        c = self.cfg["sim"]["cameras"][camera]
+        r = self._renderer(c["height"], c["width"])
+        r.update_scene(self.data, camera=camera)
+        r.enable_segmentation_rendering()
+        seg = r.render().copy()
+        r.disable_segmentation_rendering()
+        geom = np.clip(seg[..., 0], 0, self.model.ngeom - 1)
+        valid = seg[..., 1] == int(mujoco.mjtObj.mjOBJ_GEOM)
+        out = {}
+        for name in self.containers:
+            ids = [g for g in range(self.model.ngeom) if (self.model.geom(g).name or "").startswith(f"{name}_")]
+            out[name] = valid & np.isin(geom, ids)
+        return out
 
     def render_arm_mask(self, camera: str) -> np.ndarray:
         """Pixels covered by the arm at its current joint state (every geom of the arm's kinematic tree). On the real arm the same

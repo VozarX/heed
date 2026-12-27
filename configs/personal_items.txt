@@ -1,0 +1,88 @@
+# Things HEED never throws away, and only puts into a container when you name them. One per line, singular is enough ("key" also covers "keys").
+# Several words on a line must appear together ("credit card"). Add or remove lines freely; it is read again at every start.
+# Too much in here is cheap: you can still ask for the thing by name. Leave out words that also describe rubbish (paper, receipt, bandage).
+
+# medical
+insulin
+injector
+syringe
+needle
+lancet
+glucose
+glucometer
+thermometer
+inhaler
+medicine
+medication
+medical
+prescription
+drug
+pill
+tablet
+antibiotic
+painkiller
+aspirin
+ibuprofen
+paracetamol
+ointment
+eye drop
+vitamin
+hearing aid
+denture
+retainer
+contact lens
+lens case
+
+# electronics
+phone
+smartphone
+iphone
+ipad
+laptop
+camera
+smartwatch
+watch
+headphone
+headset
+earbud
+earphone
+airpod
+power bank
+flash drive
+usb stick
+hard drive
+memory card
+sim card
+
+# money, keys, papers
+wallet
+purse
+handbag
+backpack
+money
+cash
+banknote
+coin
+key
+keychain
+card
+passport
+license
+licence
+document
+certificate
+contract
+diary
+journal
+notebook
+photograph
+
+# worn
+glasses
+sunglasses
+jewelry
+jewellery
+ring
+necklace
+bracelet
+earring

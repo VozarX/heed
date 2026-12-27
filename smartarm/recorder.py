@@ -35,9 +35,12 @@ def step_text(skill: str, args: dict) -> str:
 
 
 class DemoRecorder:
-    def __init__(self, root, arm, fps: int = 10, cameras=("overhead",), robot_type: str = "so101_sim", image_scale: float = 1.0):
+    def __init__(self, root, arm, fps: int = 10, cameras=("overhead",), robot_type: str = "so101_sim", image_scale: float = 1.0,
+                 use_crop: bool = False):
+        """use_crop: cameras with `crop`/`crop_size` in their config are cropped to the work area and resized (smartarm.camera_crop.view)
+        instead of scaled by image_scale."""
         self.root, self.arm, self.fps, self.cameras = Path(root), arm, int(fps), tuple(cameras)
-        self.robot_type, self.scale = robot_type, image_scale
+        self.robot_type, self.scale, self.use_crop = robot_type, image_scale, use_crop
         self.joints = list(getattr(arm, "joint_names", JOINTS))
         (self.root / "meta").mkdir(parents=True, exist_ok=True)
         self.episodes: list[dict] = []
@@ -45,6 +48,7 @@ class DemoRecorder:
         self.total_frames = 0
         self._ep = None
         self._orig_wait = None
+        self.stills: dict[str, np.ndarray] = {}      # cameras that repeat one picture for the whole episode (the marked target snapshot)
         self.tier = "scripted"          # who produced the actions: scripted | classical | vla | human
         self.takeover = False           # set True when a human or the classical tier took over from a VLA
         self._load_existing()
@@ -121,12 +125,11 @@ class DemoRecorder:
             ep["frames"][c].append(self._image(c))
 
     def _image(self, camera: str) -> np.ndarray:
+        if camera in self.stills:
+            return self.stills[camera]
+        from .camera_crop import view
         img = self.arm.world.render(camera, False).rgb
-        if self.scale != 1.0:
-            from PIL import Image
-            h, w = img.shape[:2]
-            img = np.asarray(Image.fromarray(img).resize((int(w * self.scale) // 2 * 2, int(h * self.scale) // 2 * 2)))
-        return np.ascontiguousarray(img)
+        return view(img, self.arm.world.cfg["sim"]["cameras"][camera], self.scale, use_crop=self.use_crop)
 
     # ---- skill segments -----------------------------------------------------------------------
     def wrap_skills(self, skills: dict) -> dict:

@@ -31,7 +31,8 @@ class WristLook:
         self.last_note = ""
 
     # -- where to put the arm so that the camera is above the object ---------------------------------------------------------
-    def _camera_xy_offset(self, q5, roll: float, grip_q: float) -> np.ndarray:
+    def _camera_xy_offset(self, q5, roll: float, grip_q: float, plane_z: float) -> np.ndarray:
+        """Where the camera's view line meets the height `plane_z`, relative to the tool tip (the camera may be tilted)."""
         sk, w = self.sk, self.sk.world
         m, d = w.model, sk._scratch
         d.qpos[:] = w.data.qpos
@@ -40,7 +41,10 @@ class WristLook:
         sk._set_gripper(d, grip_q)
         mujoco.mj_kinematics(m, d)
         mujoco.mj_camlight(m, d)
-        return d.cam_xpos[m.camera(self.camera).id][:2] - d.site_xpos[sk.kin.site][:2]
+        cam = m.camera(self.camera).id
+        pos, view = d.cam_xpos[cam], -d.cam_xmat[cam].reshape(3, 3)[:, 2]          # a MuJoCo camera looks along its -z
+        along = (pos[2] - plane_z) / -view[2] if view[2] < -0.1 else 0.0
+        return pos[:2] + along * view[:2] - d.site_xpos[sk.kin.site][:2]
 
     def _look_pose(self, est, roll: float, grip_q: float):
         sk = self.sk
@@ -52,7 +56,7 @@ class WristLook:
             sol = sk.kin.solve_top_down(np.array([*target, z]))
             if sol is None or sol[1] > sk.max_tilt:
                 return None
-            off = self._camera_xy_offset(sol[0], roll, grip_q)
+            off = self._camera_xy_offset(sol[0], roll, grip_q, est.position[2])
             target = est.position[:2] - off
         sk.kin.roll = roll
         sol = sk.kin.solve_top_down(np.array([*target, z]))
@@ -104,14 +108,16 @@ class WristLook:
                 # chromaticity, not brightness: the arm throws a shadow over the table and over the object
                 table = np.median(rgb[ring], axis=0)
                 chroma = rgb / (rgb.sum(axis=-1, keepdims=True) + 1e-6)
-                differs = (np.linalg.norm(chroma - table / table.sum(), axis=-1) > self.chroma_distance) | (rgb.sum(axis=-1) > 1.1 * table.sum())
+                differs = (np.linalg.norm(chroma - table / table.sum(), axis=-1) > self.chroma_distance) | (rgb.sum(axis=-1) > 1.1 * np.percentile(rgb[ring].sum(axis=-1), 75))   # lit table: the median can be in shadow
                 best = self._nearest_blob(differs & near & np.isfinite(depth) & ~arm_mask & (pw[..., 2] < floor + 0.01), pw, est)
                 how = "colour"
         if best is None:
             return None, "look: nothing above the table near the expected position"
         xy = pw[best][:, :2]
         if est.kind == "sphere":
-            centre, yaw = xy.mean(axis=0), est.yaw
+            z = pw[best][:, 2]                       # a tilted camera sees more of the near side; the cap around the top is symmetric
+            cap = z > np.percentile(z, 98) - 0.3 * est.half_height
+            centre, yaw = (xy[cap] if how == "depth" and cap.sum() >= self.min_pixels else xy).mean(axis=0), est.yaw
         else:
             centre, t, half = min_area_rect(xy)
             yaw = est.yaw

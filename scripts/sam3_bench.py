@@ -28,6 +28,7 @@ def sync() -> None:
 def timed(fn, runs: int, warm: int = 2) -> tuple[float, float]:
     for _ in range(warm):
         fn()
+    sync()
     ts = []
     for _ in range(runs):
         sync(); t = time.perf_counter(); fn(); sync(); ts.append(time.perf_counter() - t)
@@ -45,19 +46,22 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--frame", default="camera_desk/objects3.npz")
     ap.add_argument("--phrase", default="pen")
-    ap.add_argument("--runs", type=int, default=10)
+    ap.add_argument("--runs", type=int, default=5)
     a = ap.parse_args()
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     print("device:", dev, torch.cuda.get_device_name(0) if dev == "cuda" else "", flush=True)
     image = Image.fromarray(np.load(a.frame)["rgb"]).convert("RGB")
     model = Sam3Model.from_pretrained("facebook/sam3").to(dev).eval()
+    print("model loaded; loading processor", flush=True)
     proc = Sam3Processor.from_pretrained("facebook/sam3")
+    print("processor loaded; timing (a few minutes on a T4)", flush=True)
     rows, found = [], {}
 
     for dtype_name, dtype in (("fp32", torch.float32), ("bf16", torch.bfloat16)):
         if dtype_name == "bf16" and dev == "cpu":
             break
         model.to(dtype)
+        print(f"--- {dtype_name} ---", flush=True)
 
         def pix():
             return proc(images=image, return_tensors="pt").to(dev)
@@ -89,6 +93,7 @@ def main() -> None:
         for label, fn in (("one phrase, image+text every call", naive), ("encode image once", encode), ("one more phrase, embedding reused", text_only)):
             med, best = timed(fn, a.runs)
             rows.append((dtype_name, label, med * 1000, best * 1000))
+            print(f"[{dtype_name}] {label}: median {med * 1000:.0f} ms", flush=True)
         out = text_only()
         try:
             med, _ = timed(lambda: post(out, sizes), a.runs)
@@ -104,6 +109,7 @@ def main() -> None:
                     model(vision_embeds=ve, **proc(text=p, return_tensors="pt").to(dev))
         med, best = timed(all_phrases, max(2, a.runs // 3), warm=1)
         rows.append((dtype_name, f"all {len(PHRASES)} phrases, embedding reused", med * 1000, best * 1000))
+        print(f"[{dtype_name}] all {len(PHRASES)} phrases, embedding reused: median {med * 1000:.0f} ms", flush=True)
 
     print(f"\n| dtype | step (phrase '{a.phrase}') | median ms | best ms |\n|---|---|---|---|")
     for d, l, m, b in rows:
