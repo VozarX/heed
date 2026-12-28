@@ -1,0 +1,63 @@
+{
+ "sentence": "put the banana in the bowl",
+ "plan_raw": [
+  "{\"say\": \"I'll put the banana in the bowl.\", \"version\": 2, \"goal\": [{\"rel\": \"inside\", \"obj\": \"banana\", \"to\": \"bowl\"}]}"
+ ],
+ "goal": {
+  "goal": [
+   {
+    "rel": "inside",
+    "obj": "banana",
+    "to": "bowl"
+   }
+  ]
+ },
+ "said": [
+  "I'll put the banana in the bowl.",
+  "The banana is out of the arm's reach, so I can't move it into the bowl."
+ ],
+ "steps": [
+  {
+   "skill": "pick",
+   "args": {
+    "object": "banana"
+   },
+   "status": "failed",
+   "failure_code": "IK_UNREACHABLE",
+   "pre": {
+    "visible(banana)": [
+     true,
+     1.0
+    ]
+   },
+   "post": {},
+   "pose_before": [
+    0.47,
+    -0.0,
+    0.0094
+   ],
+   "pose_after": null,
+   "attempts": 1,
+   "duration": 0.0,
+   "visual_diff": "banana: unreachable",
+   "retry_suggestion": ""
+  },
+  {
+   "skill": "recover",
+   "args": {},
+   "status": "success",
+   "failure_code": null,
+   "pre": {},
+   "post": {},
+   "pose_before": null,
+   "pose_after": null,
+   "attempts": 1,
+   "duration": 0.34,
+   "visual_diff": "",
+   "retry_suggestion": ""
+  }
+ ],
+ "truth": {
+  "inside(banana, bowl)": false
+ }
+}

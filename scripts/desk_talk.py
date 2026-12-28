@@ -12,6 +12,8 @@ photo is newer or with --fresh. Then every sentence is one model call with reaso
   - they go on the table only when the person asks, or when they lie on or in something the plan uses
   - a person, a hand or an animal in the photo: no plan at all until there is a new photo; an object with such a name is never moved (configs/living_things.txt)
   - each step must carry the name its number has in the list, and things already handed over or thrown away cannot be moved again
+  - when the model takes a thing for what was asked, the question names what it SAW as well ("tea bag (3), which I take to be your "trash bag""); the thing gets a new
+    name only when the person says what it is ("the white ball is my earbud case"), and only such statements are remembered, not bits of a command
   - a question and steps together: only the question is shown, so that a "yes" can never mean two things
 The planner's own rules are in configs/planner_rules.txt, to be read and edited there.
 "The pen is insulin" is remembered in the person's own words (camera_desk/facts.json) and told to the model for every later photo too.
@@ -104,6 +106,26 @@ def alive(text) -> bool:
     return mentions(text, LIVING)
 
 
+_SAYS = r"\b(is|are|isnt|arent|means|called)\b"
+_WHERE = r"\b(is|are) (in|on|next|under|near|behind|at|beside|inside|between|left|right|here|there|over)\b"
+
+
+def sentences(text: str) -> list[str]:
+    """Separate statements, in plain words: "that's a bowl, use it" -> ["that is a bowl", "use it"]. Questions are left out."""
+    parts = re.findall(r"[^.!?,;\n]+[.!?,;\n]?", str(text))
+    return [plain(re.sub(r"['’]s\b(?= )", " is", v)) for v in parts if not v.endswith("?")]
+
+
+def statement(text: str) -> bool:
+    """Something worth remembering ("the pen is insulin", "fruit goes in the bowl"), not a bit of a command ("the trash bag")."""
+    return any(re.search(_SAYS + r"|\b(goes|go|belongs?|stays?|lives?|likes?|prefer|always|never)\b", v) for v in sentences(text))
+
+
+def told_name(text: str, name: str) -> bool:
+    """Did the person SAY that something is this? "The white ball is my earbud case" does, "pass me the brush" and "the brush is on the plate" do not."""
+    return any(re.search(_SAYS, v) and not re.search(_WHERE, v) and {w for w in words(name) if len(w) > 2} & words(v) for v in sentences(text))
+
+
 def rules_text(file: Path = RULES) -> str:
     return "\n".join(v.rstrip() for v in file.read_text(encoding="utf-8").splitlines() if v.strip() and not v.lstrip().startswith("#"))
 
@@ -125,6 +147,7 @@ class Talk:
             doubt = personal(o.get("could_be"))              # "sauce, could be medicine": never in the trash, otherwise an ordinary thing
             o["personal"] = personal(o.get("name")) or bool(o.get("personal")) and not doubt
             o["maybe"] = doubt and not o["personal"]
+            o.pop("alias", None)
         self.saying = ""
         self.mark()
         self.history: list[str] = []
@@ -146,7 +169,12 @@ class Talk:
 
     # ---- words ---------------------------------------------------------------------------
     def name(self, n: int) -> str:
-        return f"{self.objects[n].get('name', 'object')} ({n})"
+        """What HEED saw comes first; what it takes it for, to fit the person's words, is always said too."""
+        o = self.objects[n]
+        return f"{o.get('name', 'object')} ({n})" + (f", which I take to be your \"{o['alias']}\"" if o.get("alias") else "")
+
+    def called(self, n: int) -> set[str]:
+        return words(self.objects[n].get("name")) | words(self.objects[n].get("alias") or "")
 
     def list(self) -> list[str]:
         out = []
@@ -165,12 +193,13 @@ class Talk:
     # ---- rules ---------------------------------------------------------------------------
     def named(self, n: int) -> bool:
         """The person's sentence names this thing ("put it in the bowl" counts when the sentence before did)."""
-        kinds = {w for w in words(self.objects[n].get("name")) if len(w) > 2}
+        kinds = {w for w in self.called(n) if len(w) > 2}
         now, before = (self.saying.split("\n") + [""])[:2]
         return personal(now) or "personal" in words(now) or bool(kinds & words(now)) or bool({"it", "that", "this"} & words(now) and kinds & words(before))
 
     def check(self, out: dict) -> tuple[list, list[str]]:
         """(steps, problems). Any problem and nothing of the plan is used."""
+        hidden = {n for n, o in self.objects.items() if not o["personal"] and personal(o.get("alias"))}        # taken for something personal: treated as that
         steps, bad, gone = [], [], set(self.gone)
         raw = out.get("steps") or []
         if not isinstance(raw, list) or any(not isinstance(s, dict) for s in raw):
@@ -180,14 +209,14 @@ class Talk:
             if n not in self.objects:
                 bad.append(f"there is no number {s.get('n')}")
                 continue
-            if not words(s.get("name")) & words(self.objects[n].get("name")):
+            if not words(s.get("name")) & self.called(n):
                 bad.append(f"number {n} is {self.objects[n].get('name')}, not {s.get('name')}")
                 continue
             if n in gone:
                 bad.append(f"{self.name(n)} is not on the table any more")
             if to.isdigit():
                 to = int(to)
-                if to not in self.objects or to == n or not self.objects[to].get("container"):
+                if to not in self.objects or to == n or not (self.objects[to].get("container") or self.objects[to].get("alias_open")):
                     bad.append(f"{self.name(n)} cannot go into number {to}, that is not a container")
                     continue
                 if to in gone:
@@ -195,7 +224,7 @@ class Talk:
             elif to not in ("table", "trash", "person"):
                 bad.append(f"'{to}' is not a place")
                 continue
-            if to == "trash" and (self.objects[n]["personal"] or self.objects[n]["maybe"]):
+            if to == "trash" and (self.objects[n]["personal"] or self.objects[n]["maybe"] or n in hidden):
                 bad.append(f"{self.name(n)} is or could be personal or medical: never in the trash")
             if self.objects[n]["personal"] and isinstance(to, int) and not self.named(n):
                 bad.append(f"{self.name(n)} is personal or medical: it only goes into a container when the person asks for exactly that")
@@ -285,6 +314,8 @@ class Talk:
     def plan(self, text: str) -> list[str]:
         if self.living:
             return [f"I see {self.living} in the photo, so I plan nothing. Take a new photo with nobody and no animal near the table."]
+        for o in self.objects.values():                  # what a thing was taken for holds for one plan only
+            o.pop("alias", None), o.pop("alias_open", None)
         lines, ask, bad = [], self.prompt(text), []
         for attempt in range(2):
             fix = "" if not bad else "\nYour last answer was refused: " + "; ".join(bad) + ". Answer again without that."
@@ -331,11 +362,13 @@ class Talk:
         return lines + ["I would:"] + self.show() + ([f"  I leave alone: {'; '.join(leave)}"] if leave else []) + self.question()
 
     def learn(self, out: dict, text: str) -> list[str]:
-        """Keep facts only in words the person really used; new names never take the "personal" mark away."""
+        """Keep facts only in words the person really used; new names never take the "personal" mark away.
+        A thing gets a new name only when the person said what it is. Otherwise the model only guesses that it is what was asked for, and the person must see that guess:
+        on Dec 28 a tea bag was renamed "trash bag" and the question read "Throw away trash bag?"."""
         lines = []
         for f in out.get("remember") or [] if isinstance(out.get("remember"), list) else []:
             f = " ".join(str(f).split())
-            if len(words(f)) < 2 or plain(f) not in plain(text) or plain(f) in map(plain, self.facts):
+            if len(words(f)) < 2 or plain(f) not in plain(text) or not statement(f) or plain(f) in map(plain, self.facts):
                 continue
             self.facts.append(f if f[-1] in ".!" else f + ".")
             lines.append(f"I will remember: {self.facts[-1]}")
@@ -345,6 +378,9 @@ class Talk:
             if not new or plain(new) == plain(str(self.objects[n].get("name"))) or not words(new) & words(text):
                 continue
             o = self.objects[n]
+            if not told_name(text, new):                          # the person did not say what it is: show it as a guess, keep nothing
+                o.update(alias=new, alias_open=v.get("container") is True)
+                continue
             lines.append(f"Number {n} is now called {new} (was {o.get('name')}).")
             for s in out.get("steps") or []:                      # the steps of this same answer may still use the old name
                 if isinstance(s, dict) and num(s.get("n")) == n and words(s.get("name")) & words(o.get("name")):
@@ -605,7 +641,7 @@ def main() -> None:
         except KeyboardInterrupt:
             lines = ["Stopped. I do nothing."]
         keep.write_text(json.dumps(facts, indent=1, ensure_ascii=False), encoding="utf-8")
-        (d / f"talk_{t.photo}.json").write_text(json.dumps(t.objects, indent=1, ensure_ascii=False), encoding="utf-8")      # corrected names stay
+        (d / f"talk_{t.photo}.json").write_text(json.dumps({n: {k: v for k, v in o.items() if not k.startswith("alias")} for n, o in t.objects.items()}, indent=1, ensure_ascii=False), encoding="utf-8")      # corrected names stay
         print("\n".join(f"HEED  {x}" for x in lines) + (f"   [{time.time() - t0:.0f} s]" if len(t.seconds) > n else ""))
     sec = [s for t in talks for s in t.seconds]
     c = {k: sum(t.count[k] for t in talks) for k in talks[0].count}

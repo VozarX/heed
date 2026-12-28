@@ -65,6 +65,7 @@ class SimWorld:
                 m.actuator_biasprm[i, 1] *= gains["kp"]
                 m.actuator_biasprm[i, 2] *= gains["kv"]
         self.data = mujoco.MjData(self.model)
+        self.resets = 0               # how often the scene was laid out anew: a half-finished arm move from before it is dropped (SimArm.wait)
         self._renderers: dict[tuple[int, int], mujoco.Renderer] = {}
         arm = self.cfg["arm"]
         self.joint_names = tuple(arm.get("joints", JOINT_NAMES))
@@ -119,6 +120,8 @@ class SimWorld:
         self._add_bin(wb, sim["containers"]["bin"])
         for o in sim["objects"]:
             self._add_object(wb, o)
+        if any(o["kind"] == "mesh" for o in sim["objects"]):
+            spec.memory = 256 * 2**20          # scans touch with many convex pieces at once; with the default MuJoCo silently drops contacts
 
         # cameras
         c = sim["cameras"]["overhead"]
@@ -259,6 +262,8 @@ class SimWorld:
                               pos=part.get("pos", [0, 0, 0]), quat=_euler_deg_to_quat(part.get("euler_deg", [0, 0, 0])),
                               **{**common, "rgba": part.get("rgba", o["rgba"]), "mass": o["mass"] * part.get("mass_share", 1.0) / total})
             o["_rest_z"], o["_extent"] = float(o["rest_z"]), math.hypot(size[0], size[1])
+        elif kind == "mesh":
+            self._add_scan(body, o)
         else:
             raise ValueError(f"unknown object kind {kind!r}")
         if o.get("rest_z") is not None:
@@ -267,6 +272,25 @@ class SimWorld:
             o["_extent"] *= 0.8      # novel objects are long and thin: the circle around the footprint is too roomy (worst case a 6 mm gap)
         if o.get("visual"):
             self._add_visual(body, o)
+
+    def _add_scan(self, body, o):
+        """A scanned object (smartarm/sim/unseen.py): convex pieces for contact, the textured scan for the cameras. The body frame is the object lying at rest, its long
+        side along x, the origin in the middle of its bounding box; `rest_quat` and `rest_shift` carry the scan's own axes into that frame."""
+        spec, name, f, k = self._spec, o["name"], o["files"], float(o["scale"])
+        pose = dict(pos=list(o["rest_shift"]), quat=list(o["rest_quat"]))
+        def mesh(tag, file):
+            # inertia "convex": the pieces are convex by construction, and tiny ones would otherwise be refused for their volume
+            spec.add_mesh(name=f"{name}_{tag}", file=str(file), scale=[k, k, k], inertia=mujoco.mjtMeshInertia.mjMESH_INERTIA_SHELL if tag == "look" else mujoco.mjtMeshInertia.mjMESH_INERTIA_CONVEX)
+            return f"{name}_{tag}"
+        shares = o.get("hull_share") or [1.0 / len(f["hulls"])] * len(f["hulls"])
+        for i, h in enumerate(f["hulls"]):
+            body.add_geom(name=f"{name}_geom" + (str(i) if i else ""), type=mujoco.mjtGeom.mjGEOM_MESH, meshname=mesh(f"hull{i}", h), mass=o["mass"] * shares[i],
+                          friction=[0.8, 0.01, 0.001], group=3, rgba=o["rgba"], **pose)
+        spec.add_texture(name=f"{name}_tex", type=mujoco.mjtTexture.mjTEXTURE_2D, file=f["texture"])
+        m = spec.add_material(name=f"{name}_mat")
+        m.textures[mujoco.mjtTextureRole.mjTEXROLE_RGB] = f"{name}_tex"
+        body.add_geom(name=f"{name}_visual", type=mujoco.mjtGeom.mjGEOM_MESH, meshname=mesh("look", f["look"]), material=f"{name}_mat", contype=0, conaffinity=0, density=0, group=1, **pose)
+        o["_rest_z"], o["_extent"] = float(o["size"][2]), math.hypot(o["size"][0], o["size"][1])
 
     def _add_visual(self, body, o):
         """Look-only mesh over the physics shape: collisions, mass and the grasp stay those of the simple shape; the cameras
@@ -298,6 +322,7 @@ class SimWorld:
         sim = self.cfg["sim"]
         rng = np.random.default_rng(self._seed if seed is None else seed)
         mujoco.mj_resetData(self.model, self.data)
+        self.resets += 1
         home = np.array(self.cfg["arm"]["home"], float)
         self.data.qpos[self.arm_qpos] = home
         self.data.ctrl[self.arm_act] = home * self.ctrl_scale

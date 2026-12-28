@@ -42,6 +42,7 @@ sim:
   timestep: 0.002
   gripper_force: 0.8   # N·m cap on the gripper servo (stall torque is 3.35; that crushes light objects)
   control_hz: 30
+  smooth_targets: false         # true: servos glide to each new target instead of jumping (what a real UR5e does); keeps held objects from creeping out of the fingers
   seed: 0
   settle_seconds: 0.6
 

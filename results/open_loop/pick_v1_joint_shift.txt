@@ -1,0 +1,12 @@
+ROW done episode 0
+ROW done episode 1
+ROW done episode 3
+ROW done episode 7
+ROW done episode 100
+ROW done episode 300
+ROW arm moved  joint pan   share of the shift still in the prediction: step 0: 0.99  step 10: 0.99  step 25: 1.05  step 49: 1.08  (n=24)
+ROW arm moved  joint lift  share of the shift still in the prediction: step 0: 0.63  step 10: 0.72  step 25: 0.74  step 49: 0.26  (n=24)
+ROW arm moved  joint elbow share of the shift still in the prediction: step 0: 0.85  step 10: 1.01  step 25: 1.16  step 49: 1.40  (n=24)
+ROW state only joint pan   share of the shift still in the prediction: step 0: 0.95  step 10: 0.97  step 25: 0.99  step 49: 0.99  (n=24)
+ROW state only joint lift  share of the shift still in the prediction: step 0: 0.63  step 10: 0.62  step 25: 0.65  step 49: 0.56  (n=24)
+ROW state only joint elbow share of the shift still in the prediction: step 0: 0.83  step 10: 0.97  step 25: 0.98  step 49: 1.17  (n=24)

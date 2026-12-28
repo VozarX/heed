@@ -49,7 +49,7 @@ def dims(o: dict) -> tuple[float, float, float]:
         return a, b, 2 * s[2]
     if kind == "capsule":
         return 2 * (s[0] + s[1]), 2 * s[0], 2 * s[0]
-    if kind == "compound":
+    if kind in ("compound", "mesh"):
         a, b = sorted((2 * s[0], 2 * s[1]), reverse=True)
         return a, b, 2 * s[2]
     raise ValueError(f"unknown object kind {kind!r}")

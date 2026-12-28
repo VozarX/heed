@@ -49,10 +49,32 @@ class SimArm(ArmInterface):
         return {name: self.world.render(name, depth) for name in self.cfg["sim"]["cameras"]}
 
     def _write_targets(self, q: np.ndarray) -> None:
-        self.world.data.ctrl[self.world.arm_act] = q * self.world.ctrl_scale
+        w = self.world
+        goal = q * w.ctrl_scale
+        if self.world.cfg["sim"].get("smooth_targets"):
+            self._ramp = [w.data.ctrl[w.arm_act].copy(), np.asarray(goal, float), 0]      # carried out in `wait`
+            self._ramp_scene = w.resets
+        else:
+            w.data.ctrl[w.arm_act] = goal
 
     def wait(self, seconds: float) -> None:
-        self.world.step(seconds)
+        """sim.smooth_targets: the servos glide to a new target over one control period instead of jumping to it 30 times a second, as the real UR5e's controller does.
+        The jumps shake the stiff fingers, and a held object then creeps out of them (Dec 28: 7 mm in one swing of the arm; 0.1 mm with smooth targets)."""
+        if getattr(self, "_ramp", None) is not None and self._ramp_scene != self.world.resets:
+            self._ramp = None                    # the scene was reset in the middle of a move
+        if getattr(self, "_ramp", None) is None:
+            self.world.step(seconds)
+            return
+        w, dt = self.world, self.world.model.opt.timestep
+        n, over = max(1, round(seconds / dt)), max(1, round(1.0 / self.control_hz / dt))
+        while n > 0 and self._ramp is not None:
+            c0, c1, i = self._ramp
+            w.data.ctrl[w.arm_act] = c0 + (c1 - c0) * (i + 1) / over
+            self._ramp = [c0, c1, i + 1] if i + 1 < over else None
+            w.step(dt)
+            n -= 1
+        if n > 0:
+            w.step(n * dt)
 
     def stop(self) -> None:
         self.set_joint_targets(self.get_joint_state().position)

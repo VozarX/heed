@@ -1,0 +1,36 @@
+ROW ep   0 apple      step   0 | error recorded 0.012 live 0.015 | state diff max 0.000 | pixel diff 1.6 1.4
+ROW ep   0 apple      step  50 | error recorded 0.02 live 0.017 | state diff max 0.002 | pixel diff 1.7 1.5
+ROW ep   0 apple      step 100 | error recorded 0.009 live 0.015 | state diff max 0.002 | pixel diff 1.9 1.6
+ROW ep   0 apple      step 150 | error recorded 0.014 live 0.025 | state diff max 0.000 | pixel diff 1.8 1.5
+ROW ep   0 apple      step 200 | error recorded 0.013 live 0.021 | state diff max 0.000 | pixel diff 1.8 1.4
+ROW ep   0 replay lift 0.070 m
+ROW ep   1 orange     step   0 | error recorded 0.011 live 0.014 | state diff max 0.000 | pixel diff 1.6 1.4
+ROW ep   1 orange     step  50 | error recorded 0.009 live 0.014 | state diff max 0.002 | pixel diff 1.7 1.7
+ROW ep   1 orange     step 100 | error recorded 0.006 live 0.014 | state diff max 0.001 | pixel diff 1.9 1.5
+ROW ep   1 orange     step 150 | error recorded 0.016 live 0.035 | state diff max 0.000 | pixel diff 1.8 1.5
+ROW ep   1 orange     step 200 | error recorded 0.005 live 0.005 | state diff max 0.000 | pixel diff 1.7 1.5
+ROW ep   1 replay lift 0.070 m
+ROW ep   3 blue_block step   0 | error recorded 0.009 live 0.011 | state diff max 0.000 | pixel diff 1.6 1.4
+ROW ep   3 blue_block step  50 | error recorded 0.011 live 0.02 | state diff max 0.002 | pixel diff 1.7 1.6
+ROW ep   3 blue_block step 100 | error recorded 0.007 live 0.016 | state diff max 0.000 | pixel diff 1.8 1.6
+ROW ep   3 blue_block step 150 | error recorded 0.014 live 0.02 | state diff max 0.000 | pixel diff 1.7 1.4
+ROW ep   3 blue_block step 200 | error recorded 0.022 live 0.029 | state diff max 0.000 | pixel diff 1.7 1.4
+ROW ep   3 replay lift 0.071 m
+ROW ep   7 pen        step   0 | error recorded 0.013 live 0.015 | state diff max 0.001 | pixel diff 1.6 1.6
+ROW ep   7 pen        step  50 | error recorded 0.036 live 0.031 | state diff max 0.001 | pixel diff 1.7 1.6
+ROW ep   7 pen        step 100 | error recorded 0.009 live 0.01 | state diff max 0.002 | pixel diff 1.9 2.0
+ROW ep   7 pen        step 150 | error recorded 0.01 live 0.008 | state diff max 0.001 | pixel diff 1.8 1.7
+ROW ep   7 pen        step 200 | error recorded 0.006 live 0.005 | state diff max 0.001 | pixel diff 1.7 1.3
+ROW ep   7 replay lift 0.065 m
+ROW ep 100 snack_box  step   0 | error recorded 0.031 live 0.027 | state diff max 0.001 | pixel diff 1.7 1.6
+ROW ep 100 snack_box  step  50 | error recorded 0.014 live 0.012 | state diff max 0.002 | pixel diff 2.0 1.7
+ROW ep 100 snack_box  step 100 | error recorded 0.008 live 0.027 | state diff max 0.001 | pixel diff 1.8 1.7
+ROW ep 100 snack_box  step 150 | error recorded 0.016 live 0.014 | state diff max 0.000 | pixel diff 1.7 1.6
+ROW ep 100 snack_box  step 200 | error recorded 0.014 live 0.025 | state diff max 0.005 | pixel diff 1.9 2.3
+ROW ep 100 replay lift 0.070 m
+ROW ep 300 chalk      step   0 | error recorded 0.012 live 0.013 | state diff max 0.001 | pixel diff 1.6 1.6
+ROW ep 300 chalk      step  50 | error recorded 0.06 live 0.06 | state diff max 0.001 | pixel diff 1.7 1.6
+ROW ep 300 chalk      step 100 | error recorded 0.015 live 0.014 | state diff max 0.002 | pixel diff 1.9 1.2
+ROW ep 300 chalk      step 150 | error recorded 0.018 live 0.022 | state diff max 0.000 | pixel diff 1.8 1.1
+ROW ep 300 chalk      step 200 | error recorded 0.017 live 0.018 | state diff max 0.006 | pixel diff 1.7 1.5
+ROW ep 300 replay lift 0.065 m

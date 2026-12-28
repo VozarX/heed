@@ -21,6 +21,7 @@ def test_nudge_moves_the_motors_but_not_the_recorded_target():
         assert np.abs(ctrl - q)[:3].max() > 0.01 and np.allclose(ctrl[3:], q[3:])
         n.stop()
         arm.set_joint_targets(q)
+        arm.wait(1 / 30)                                               # the motors glide to a new target over one control period
         assert np.allclose(arm.world.data.ctrl[arm.world.arm_act] / arm.world.ctrl_scale, q)
 
 

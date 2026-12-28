@@ -93,7 +93,7 @@ def truth_on(rel: Relation, world):
     p = poses[rel.obj].position
     bottom = p[2] - world.object_cfg[rel.obj]["_rest_z"]          # height of the object's underside when upright
     if rel.to == FIXED_OBJECT_TARGET:
-        return bool(bottom < 0.008 and not _in_any_container(world, rel.obj)), 1.0
+        return bool(p[2] > 0 and bottom < 0.008 and not _in_any_container(world, rel.obj)), 1.0      # below 0 it fell off the table; tipped over it is still on it
     q = poses[rel.to].position
     top = q[2] + _half_height(world, rel.to)
     near = np.hypot(*(p[:2] - q[:2])) < 0.9 * world.object_cfg[rel.to]["_extent"]
@@ -104,7 +104,7 @@ def truth_in_region(rel: Relation, world):
     x0, x1, y0, y1 = world.regions[rel.to]
     p = _poses(world)[rel.obj].position
     inside = x0 <= p[0] <= x1 and y0 <= p[1] <= y1
-    low = p[2] - world.object_cfg[rel.obj]["_rest_z"] < 0.01
+    low = p[2] > 0 and p[2] - world.object_cfg[rel.obj]["_rest_z"] < 0.01
     return bool(inside and low and not _in_any_container(world, rel.obj)), 1.0
 
 

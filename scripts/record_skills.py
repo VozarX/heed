@@ -103,7 +103,7 @@ def main() -> None:
         missing = [t for t in wanted if t not in objects]
         if missing:
             raise SystemExit(f"unknown target objects {missing}; available: {objects}")
-        sk = ClassicalSkills(arm, locate=ShapeTruth(w)) if a.objects == "mixed" else ClassicalSkills(arm)
+        sk = ClassicalSkills(arm, locate=ShapeTruth(w), depth_pick=False) if a.objects == "mixed" else ClassicalSkills(arm, depth_pick=False)      # demos keep the box script until we decide otherwise
         skills = rec.wrap_skills(sk.as_dict())
         for i in range(a.episodes):
             seed = a.first_seed + i * a.stride

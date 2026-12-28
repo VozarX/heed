@@ -38,6 +38,7 @@ class ClassicalSkills(PlacingMixin, PushMixin):
         world_model=None,
         scanner=None,                # 1.7.5: has scan() -> (frame, candidates); with it, a lift is verified by a re-scan, not ground truth
         label_log=None,              # 1.7.5: SelfLabelLog; every verified lift and push is saved as a mask + RGB-D crop
+        depth_pick=None,             # True: look for a place to grasp in the depth picture, check the grip and try another place if it failed (depth_grasp.py); None: as the arm profile says
     ):
         self.arm = arm
         self.world = arm.world
@@ -84,6 +85,11 @@ class ClassicalSkills(PlacingMixin, PushMixin):
         tp = {"max_height": 0.015, "margin": 0.011, "close_s": 0.7, "carry_speed": 0.33, "carry_speed_flat": 0.15, "flat_height": 0.006, "carry_speed_small": 0.5, "small_height": 0.025, "release_lower": 0.02, **(self.grasp_cfg.get("table_pinch") or {})}
         self.table_pinch = tp if self.grasp_cfg.get("table_pinch", True) is not False else None
         self.plan_failure = ""
+        self.depth_pick = bool(gc.get("depth_pick", False)) if depth_pick is None else bool(depth_pick)
+        self._looker = next((x for x in (scanner, plan_locate) if hasattr(x, "_discover")), None)     # who takes the depth picture
+        self._script_next: set[str] = set()                   # objects the depth pick has just failed on: the next pick of them goes the old way
+        self.held_off, self.held_up = np.zeros(2), 0.0        # where the object's middle lies from the fingertips (plane, at jaw direction last_az), and how far the fingertips are above it
+        self.last_depth: dict = {}
 
     def holding(self) -> str | None:
         """Name of the object the gripper holds, or None (the dossier's gripper precondition)."""
@@ -209,7 +215,7 @@ class ClassicalSkills(PlacingMixin, PushMixin):
 
         A wide-open moving jaw swings down toward the table, so open only as far as needed. The pad gap
         grows about 70 mm per radian of gripper angle from 38 mm at 0.3 rad (measured in the scene)."""
-        gap_mm = 2000 * est.half_width + 2 * self.grasp_margin * 1000 + 6
+        gap_mm = 2000 * est.half_width + (2 * self.grasp_margin * 1000 + 6 if getattr(est, "open_extra", None) is None else 1000 * est.open_extra)
         q = self._q_for_gap(gap_mm)
         lo, hi = self.arm.gripper_closed, self.arm.gripper_open
         return float(np.clip((q - lo) / (hi - lo), 0.0, 1.0))
@@ -375,18 +381,95 @@ class ClassicalSkills(PlacingMixin, PushMixin):
 
     # ---- skills -----------------------------------------------------------------------
     def pick(self, args: dict) -> SkillResult:
+        self.held_off, self.held_up = np.zeros(2), 0.0
+        name = args["object"]
+        if self.depth_pick:
+            if name in self._script_next:
+                self._script_next.discard(name)
+            else:
+                r = self._pick_by_depth(name, args)
+                if r is not None:
+                    return r
+        return self._pick_as_box(args)
+
+    def _pick_by_depth(self, name: str, args: dict, tries: int = 3) -> SkillResult | None:
+        """Pick with the depth grasp finder and the grip check. None: it has nothing to offer here (the object lies in a container, or the depth picture shows
+        nothing to grasp), so the old way is tried."""
+        from smartarm.perception import GenericLocator
+        from smartarm.skills.depth_grasp import CheckedPick
+        arm, t0 = self.arm, self.world.data.time
+        looker = self._looker or GenericLocator(self.world, use_reference=False)
+        if np.abs(arm.get_joint_targets()[:self.n_ik + 1] - self.home[:self.n_ik + 1]).max() > 0.05:
+            self.recover({})                                   # the arm must not hide the table
+        first: dict = {}
+
+        def look():
+            frame, cands, disc = looker._discover()
+            return frame, disc, cands
+
+        def locate(_name):
+            est = self.plan_locate(name)
+            if est is None or self._floor_under(est.position[:2]) > 0:
+                return None
+            frame, disc, cands = look()
+            near = [(float(np.linalg.norm(c.points[:, :2] - est.position[:2], axis=1).min()), c) for c in cands]
+            d, c = min(near, key=lambda v: v[0], default=(1.0, None))
+            if d > 0.02:
+                return None
+            first.setdefault("est", est)
+            first.update(now=est, frame=frame, cands=cands)
+            return c.mask, frame, disc
+
+        kept = self._plan_locate, self.scanner
+
+        def on_table(_name):
+            est = self.plan_locate(name)
+            return est is not None and est.position[2] < est.resting_z + 0.03
+
+        cp = CheckedPick(self, locate, tries=tries, on_table=on_table)
+        self.scanner = None                                    # CheckedPick looks for itself
+        try:
+            r = cp.pick(name, lambda: look()[:2])
+        finally:
+            self._plan_locate, self.scanner = kept
+        self.last_depth = dict(r, log=cp.log)
+        if not cp.log:
+            return None
+        est, common = first["est"], dict(pre={f"visible({name})": (True, 1.0)}, pose_before=list(first["est"].position), duration=self.world.data.time - t0)
+        after = None if self.perception_only else self.locate(name)
+        truth = None if after is None else bool(after.position[2] > est.resting_z + 0.03 and np.linalg.norm(after.position - self._tip()) < 0.15)
+        self.last_verdict = {"held": r["said"], "truth": truth}
+        post = {f"in_gripper({name})": (bool(r["said"]), 1.0)}
+        if r["said"]:
+            g, obj = cp.finder.chosen, first["now"]
+            self.held_off = np.asarray(obj.position[:2], float) - np.array([g.x, g.y])
+            self.held_up = float(g.low + cp.finder.jaws.hang(g.width) - obj.position[2])
+            self.held = after if after is not None and self.scanner is None else obj
+            self._log_label("lift", name, obj, first["frame"], first["cands"])
+            return SkillResult.ok("pick", args, visual_diff=f"{name} is in the gripper (depth grasp, try {r['tries']})", post=post, **common)
+        self._script_next.add(name)
+        return SkillResult.fail("pick", args, FailureCode.GRASP_MISSED, visual_diff=f"{name} was not lifted ({len(cp.log)} depth grasps tried)", post=post, **common)
+
+    def _in_hand(self, now) -> bool:
+        """Is the object (its true or seen pose `now`) at the fingertips, given where it was grasped?"""
+        return bool(now is not None and np.linalg.norm(now.position - self._tip()) < 0.05 + math.hypot(*self.held_off, self.held_up))
+
+    def _pick_as_box(self, args: dict) -> SkillResult:
+        """The scripted pick: the object is taken for one box (or one grasp of the depth finder, `est.grasp_z`), held across its middle."""
         name = args["object"]
         arm, t0 = self.arm, self.world.data.time
         est = self.plan_locate(name)
         if est is None:
             return SkillResult.fail("pick", args, FailureCode.NOT_DETECTED, pre={f"visible({name})": (False, 1.0)})
         pre = {f"visible({name})": (True, 1.0)}
-        if 2000 * est.half_width + 2 * self.grasp_margin * 1000 + 6 > self._max_gap_mm():
+        if est.grasp_z is None and 2000 * est.half_width + 2 * self.grasp_margin * 1000 + 6 > self._max_gap_mm():      # a grasp finder has checked the width where the jaws close
             return SkillResult.fail("pick", args, FailureCode.TOO_WIDE, pre=pre, pose_before=list(est.position),
                                     visual_diff=f"{name}: {2000 * est.half_width:.0f} mm across is wider than the jaws open")
         self.last_tilt = 0.0
         thin = self.table_pinch and 2 * est.half_height <= self.table_pinch["max_height"]
-        if thin:      # table pinch: pad edges 1 mm above the table, below the object's equator, so the closing pads lift it instead of pushing it down
+        if est.grasp_z is not None:
+            z_grasp = est.grasp_z
+        elif thin:      # table pinch: pad edges 1 mm above the table, below the object's equator, so the closing pads lift it instead of pushing it down
             z_grasp = self.jaw_clearance + self.table_pinch["margin"] + self._floor_under(est.position[:2])
         else:
             z_grasp = max(est.position[2] - self.grasp_drop, self.jaw_clearance + 0.004 + self._floor_under(est.position[:2]))
@@ -406,6 +489,9 @@ class ClassicalSkills(PlacingMixin, PushMixin):
                                     pose_before=list(est.position),
                                     visual_diff=f"{name}: {self.plan_failure or 'cannot be reached from above'}")
         q_hover, roll, roll_err, xy, _, down = plan
+        if est.grasp_z is not None:                            # the direction the jaws really point in, not the same line the other way round: placing turns the wrist back to it
+            ax = self.kin.jaw_axis(down[-1], roll)
+            self.last_az = math.atan2(ax[1], ax[0])
         az_used = self.last_az
         pre_frame, pre_cands = getattr(self._plan_locate, "last_frame", None), getattr(self._plan_locate, "last_candidates", None)
 
@@ -413,7 +499,7 @@ class ClassicalSkills(PlacingMixin, PushMixin):
         self.open_cmd = self.arm.gripper_closed + opening * (self.arm.gripper_open - self.arm.gripper_closed)
         arm.set_gripper(opening, 0.3)
         self.last_look = ""
-        if self.wrist_look is not None and not self.perception_only:       # A3: look from above and re-fit x, y and heading before the descent
+        if self.wrist_look is not None and not self.perception_only and est.grasp_z is None:       # A3: look from above and re-fit x, y and heading before the descent
             new, self.last_look = self.wrist_look(est, roll, self.open_cmd)
             if new is not None:
                 plan2 = self._plan_grasp(new, z_hover, avoid_az=avoid, variant=variant)
@@ -424,6 +510,7 @@ class ClassicalSkills(PlacingMixin, PushMixin):
         arm.move_to_joints(self._full(q_hover, roll, True, self.open_cmd))
         arm.follow_path([self._full(q, roll, True, self.open_cmd) for q in down], duration=1.2)
         arm.wait(0.2)
+        self.grip_z = float(self._tip()[2])                      # to put down again what the fingers close on, whatever it is
         arm.set_gripper(0.0, self.table_pinch["close_s"] if thin else 0.7)
         arm.wait(0.6)
         up = down[::-1]
@@ -526,14 +613,14 @@ class ClassicalSkills(PlacingMixin, PushMixin):
             in_hand = bool(self._jaws_stopped())
         else:
             now = self.locate(name)
-            in_hand = bool(now is not None and np.linalg.norm(now.position - self._tip()) < 0.05)
+            in_hand = self._in_hand(now)
         pre = {f"in_gripper({name})": (in_hand, 1.0)}
         if not pre[f"in_gripper({name})"][0]:
             self.held = None
             return SkillResult.fail("place", args, FailureCode.SLIPPED, pre=pre, visual_diff=f"{name} left the gripper on the way")
 
         c = self.world.containers[container]
-        z_release = c["rim_z"] + self.held.half_height + 0.025
+        z_release = c["rim_z"] + self.held.half_height + self.held_up + 0.025
         if getattr(self, "_held_thin", False):
             z_release -= float(self.table_pinch["release_lower"])     # a thin object falls the shortest way: it hangs 1.5 cm below the pads and a fast landing goes through the thin floor
         z_hover = z_release + 0.04
@@ -548,6 +635,16 @@ class ClassicalSkills(PlacingMixin, PushMixin):
                 continue
             q_hover = sol[0]
             roll = self.kin.roll
+            if np.linalg.norm(self.held_off) > 0.015:          # held by one end: bring the object's middle over the spot, not the fingertips
+                for _ in range(2):
+                    self.kin.roll, _err = self.kin.roll_for_azimuth(sol[0], [self.last_az], near=self.kin.roll, signed=True)
+                    s2 = self.kin.solve_top_down(np.array([*(spot - self.held_off), z_hover]))
+                    if s2 is None or s2[1] > self.max_tilt:
+                        break
+                    sol = s2
+                else:
+                    q_hover, roll, spot = sol[0], self.kin.roll, spot - self.held_off
+                self.kin.roll = roll
             down = self._line(q_hover, [*spot, z_hover], [*spot, z_release])
             if down is not None:
                 break
@@ -722,8 +819,14 @@ class ClassicalSkills(PlacingMixin, PushMixin):
             + ("" if upright else ", knocked over")), **common)
 
     def recover(self, args: dict) -> SkillResult:
-        """Open the gripper and fold back to the home pose so nothing blocks the camera."""
+        """Open the gripper and fold back to the home pose so nothing blocks the camera. What the gripper still holds is put down on the table first:
+        opening it up here would drop it from the carrying height (Dec 28: a block fell 19 cm)."""
         t0 = self.world.data.time
+        held, pre, slipped = self._held_ready(args, "recover") if self.held is not None else (None, {}, None)
+        if held is not None and not slipped:
+            self._set_down(args, held, pre, t0)
+        elif self._holds_something():
+            self._set_down_unknown(args, t0)
         self.arm.set_gripper(1.0, 0.3)
         self.arm.move_to_joints(np.array([*self.home[:self.n_ik + 1], self.arm.gripper_open]))
         self.held = None

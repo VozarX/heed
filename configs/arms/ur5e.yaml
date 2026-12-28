@@ -34,6 +34,7 @@ arm:
     gripper_body_prefix: g_
     linked_gripper: true
     min_clearance: 0.004
+    depth_pick: true              # look for a place to grasp in the depth picture, check the grip, try another place if it failed (smartarm/skills/depth_grasp.py); false: the box script alone
     grasp_drop: -0.006            # tip 6 mm above the object's centre: the pads' lower edge then touches above the equator and pushes a round thin object down, not out
     probe: [0.40, 0.0, 0.10]
 
@@ -44,6 +45,7 @@ sim:
   base_quat: [1, 0, 0, 0]       # the Menagerie model faces -x at pan 0; turned so pan 0 faces the table (+x) as with the SO-101
   arm_gain_scale: {kp: 10, kv: 3}   # stiffer arm servos: at the Menagerie gains the tip sags 5-10 mm, which is too much for the apple and banana
   jaw_pads: false               # the 2F-85 has its own silicone pads
+  smooth_targets: true          # the servos glide to each of the 30 targets a second, as the real controller does; with jumps held objects creep out of the fingers (Dec 28)
   gripper_force: null           # keep the model's finger force
 
   table:

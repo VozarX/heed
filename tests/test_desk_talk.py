@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from desk_talk import Talk, alive, hollow, personal, rules_text  # noqa: E402
+from desk_talk import Talk, alive, hollow, personal, rules_text, statement, told_name  # noqa: E402
 from smartarm.llm import LLMError, Reply  # noqa: E402
 
 OBJECTS = {1: dict(name="metal bowl", sure=True, container=True), 2: dict(name="insulin pen", sure=True), 3: dict(name="crumpled paper", sure=True),
@@ -190,6 +190,36 @@ def test_the_person_can_say_that_it_is_a_bowl():
              {1: dict(name="pot lid"), 2: dict(name="orange")}, facts=[])
     t.turn("that is a bowl, put the orange in the bowl")
     assert t.steps == [(2, 1)]
+
+
+def test_a_guess_is_shown_as_a_guess_and_nothing_is_kept():
+    facts = []
+    t = talk(dict(steps=[S(4, "trash", "trash bag")], remember=["trash bag"], rename=[dict(n=4, name="trash bag")]), dict(steps=[S(5, "person")]), facts=facts)
+    q = t.turn("Throw away the trash bag.")[-1]
+    assert "tea bag (4)" in q and 'your "trash bag"' in q and not facts and t.objects[4]["name"] == "tea bag"
+    t.turn("no")
+    assert "trash bag" not in t.turn("give me the orange")[1] and "alias" not in t.objects[4]
+    t = talk(dict(steps=[S(4, "trash", "insulin")], rename=[dict(n=4, name="insulin")]), dict(steps=[S(4, "trash")]), dict())
+    t.turn("throw away the insulin")                       # taken for something personal: not in the trash
+    assert not t.trash or 'insulin' not in t.question()[0]
+
+
+def test_what_the_person_teaches_is_kept_at_once_and_told_later():
+    facts = []
+    t = talk(dict(remember=["The white copper ball is my earbud case"], rename=[dict(n=5, name="earbud case")]), dict(steps=[S(5, "person", "earbud case")]), facts=facts)
+    t.turn("The white copper ball is my earbud case.")
+    assert facts == ["The white copper ball is my earbud case."] and t.objects[5]["name"] == "earbud case" and t.objects[5]["personal"]
+    assert "hand you earbud case (5)" in t.turn("Pass me my earbuds.")[1] and "which I take" not in "".join(t.show())
+    assert "5: earbud case" in t.seen[1] and facts[0] in t.seen[1]
+
+
+def test_statements():
+    for v in ("the pen is insulin", "That's a bowl", "fruit goes in the bowl", "I never drink coffee", "The small bottles are fake blood"):
+        assert statement(v), v
+    for v in ("trash bag", "the brush", "clear cap", "pass me the plate", "is the pen insulin?"):
+        assert not statement(v), v
+    assert told_name("that's a bowl, put the orange in it", "bowl") and told_name("the pen is insulin. Pass it", "insulin pen")
+    assert not told_name("the brush is on the plate, pass it", "brush pen") and not told_name("Pass me the brush.", "brush")
 
 
 def test_done_things_are_gone_and_told_to_the_model():

@@ -17,9 +17,11 @@ from smartarm.core.relations import FIXED_OBJECT_TARGET
 class PlacingMixin:
     drop_gap = 0.006          # fingertip height above the surface when the jaws open on a stack or the table (m)
     spot_margin = 0.008       # free space wanted around a spot for the open jaws, besides the object itself (m)
+    finger_room = 0.03        # free space wanted around a spot on the bare table, so that the object can be picked up again (m)
     line_spacing = 0.055      # centre-to-centre spacing of an aligned row (m)
     line_origin = {"x": (0.17, 0.0), "y": (0.25, -0.12)}   # first spot of a row along x / along y (table coordinates)
     hand_offset = np.zeros(2)  # set by _held_ready
+    grip_z = None             # height of the fingertips when they last closed on something (m)
     push_hold = 0.012         # how far past the goal edge a pushed object may stop (m)
 
     # ---- helpers ----------------------------------------------------------------------------------------------------
@@ -43,12 +45,14 @@ class PlacingMixin:
             in_hand = bool(self._jaws_stopped())
         else:
             now = self.locate(name)
-            in_hand = bool(now is not None and np.linalg.norm(now.position - self._tip()) < 0.05)
+            in_hand = self._in_hand(now)
         pre = {f"in_gripper({name})": (in_hand, 1.0)}
         # where the object sits relative to the fingertips: aim the object, not the fingertips, at the target. The overhead camera
         # cannot see a held object, but the fixed pad pushes it half its width along the jaw direction (measured: 14.9 mm for a
         # 15 mm block, 21.4 mm for the apple, 24.0 mm for the orange, perpendicular offset under 0.5 mm over 60 grasps)
-        if not self.perception_only and in_hand:
+        if self.held_off.any() or self.held_up:                # a depth grasp: known from the picture before it, at the jaw direction _release_over turns back to
+            self.hand_offset = self.held_off.copy()
+        elif not self.perception_only and in_hand:
             self.hand_offset = np.asarray(now.position[:2]) - self._tip()[:2]
         elif self.last_az is not None:
             self.hand_offset = self.held.half_width * np.array([math.cos(self.last_az), math.sin(self.last_az)])
@@ -65,6 +69,7 @@ class PlacingMixin:
         arm = self.arm
         xy = np.asarray(xy, float)
         tip_xy = xy - self.hand_offset
+        z_release += self.held_up                              # callers count from the object's middle; the fingertips may hold it higher or lower
         z_hover = z_release + 0.05
         self.last_tilt = 0.0
         self.kin.roll = float(arm.get_joint_targets()[self.n_ik])
@@ -117,8 +122,7 @@ class PlacingMixin:
             return failed
         name = held.name
         if target == FIXED_OBJECT_TARGET:
-            return SkillResult.fail("place_on", args, FailureCode.ERROR, Status.ABORTED, pre=pre,
-                                    visual_diff='use place_at for "table" (place_on needs an object below)')
+            return self._place_on_table(args, held, pre, t0)
         below = self.plan_locate(target)
         if below is None:
             return SkillResult.fail("place_on", args, FailureCode.NOT_DETECTED, pre={**pre, f"visible({target})": (False, 1.0)})
@@ -136,6 +140,54 @@ class PlacingMixin:
             ok = check_truth(Relation("on", name, target), self.world)[0]
         return self._finish("place_on", args, ok, {rel_key: (bool(ok), 1.0)}, pre, t0,
                             f"{name} is on {target}", f"{name} did not stay on {target}")
+
+    def _holds_something(self) -> bool:
+        """The closed fingers are kept apart by something nobody meant to take (a neighbour)."""
+        wants_closed = abs(self.arm.get_joint_targets()[-1] - self.arm.gripper_open) > 0.05
+        return bool(self.grip_z is not None and wants_closed and self._jaws_stopped() and self._gap_mm(float(self.arm.get_joint_state().position[-1])) > 1.2 and self._tip()[2] > self.grip_z + 0.03)
+
+    def _set_down_unknown(self, args: dict, t0: float) -> None:
+        """Lower what the fingers hold to the height at which they closed on it, then let go."""
+        self.held, self.held_up, self.hand_offset = None, 0.0, np.zeros(2)
+        for spot in self._table_spots(None)[:3]:
+            if self._release_over(args, "recover", spot, self.grip_z + 0.003, {}, t0) is None:
+                break
+
+    def _table_spots(self, name: str | None) -> list:
+        """Free spots on the bare table, nearest first: with room for the fingers all round where there is any, else just free."""
+        own, others, here = self.world.object_cfg[name]["_extent"] if name else 0.05, self._others(name), self._tip()[:2]
+        roomy, tight = [], []
+        for dx in np.arange(-0.40, 0.401, 0.02):
+            for dy in np.arange(-0.40, 0.401, 0.02):
+                xy = here + np.array([dx, dy])
+                gap = self._free_gap(xy, own, others)
+                if gap >= self.spot_margin:
+                    (roomy if gap >= self.finger_room else tight).append((float(np.hypot(dx, dy)), tuple(xy)))
+        return [np.array(xy) for _, xy in sorted(roomy) + sorted(tight)]
+
+    def _set_down(self, args: dict, held, pre: dict, t0: float):
+        """Lower the held object onto the nearest free spot of the table and let go. None when done, else the failed result (it may still be held)."""
+        spots = self._table_spots(held.name)
+        err = SkillResult.fail("place_on", args, FailureCode.COLLISION, pre=pre, visual_diff=f"no free spot for {held.name} on the table")
+        z = self.world.object_cfg[held.name]["_rest_z"] + self.drop_gap
+        for spot in [*spots[:3], *spots[3::25][:5]]:           # the nearest ones, then some farther away in case those cannot be reached
+            err = self._release_over(args, "place_on", spot, z, pre, t0)
+            if err is None or self.held is None:
+                break
+        return err
+
+    def _place_on_table(self, args: dict, held, pre: dict, t0: float) -> SkillResult:
+        err = self._set_down(args, held, pre, t0)
+        if err:
+            return err
+        rel = f"on({held.name}, {FIXED_OBJECT_TARGET})"
+        if self.world_model is not None:
+            self.recover({})
+            ok = self.world_model.confirm_on(held.name, FIXED_OBJECT_TARGET)
+        else:
+            from smartarm.core import Relation, check_truth
+            ok = check_truth(Relation("on", held.name, FIXED_OBJECT_TARGET), self.world)[0]
+        return self._finish("place_on", args, ok, {rel: (bool(ok), 1.0)}, pre, t0, f"{held.name} is on the table", f"{held.name} is not on the table")
 
     # ---- place_at: a free spot in a region, or a slot on a line -----------------------------------------------------
     def _region_spots(self, region: str, own: float, others: list) -> list:

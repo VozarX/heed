@@ -213,3 +213,11 @@ def test_aligned_helper():
     assert not aligned_ok([(0.0, 0.10), (0.05, 0.13)], "x")           # 3 cm off the line
     assert not aligned_ok([(0.10, 0.1), (0.05, 0.1)], "x")            # wrong order
     assert aligned_ok([(0.1, 0.0), (0.1, 0.05)], "y")
+
+
+def test_what_fell_off_the_table_is_not_on_the_table():
+    from types import SimpleNamespace as NS
+    from smartarm.core.relations import check_truth
+    w = NS(object_poses=lambda: {"candle": NS(position=(0.5, 0.0, z))}, object_cfg={"candle": {"_rest_z": 0.05}}, containers={}, regions={"left_half": (0, 1, -1, 1)})
+    for z, on in ((0.05, True), (0.012, True), (-1.5, False), (0.2, False)):        # standing, tipped over, on the floor, in the air
+        assert check_truth(Relation("on", "candle", "table"), w)[0] is on and check_truth(Relation("in_region", "candle", "left_half"), w)[0] is on

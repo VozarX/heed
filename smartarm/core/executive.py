@@ -12,6 +12,7 @@ from typing import Callable, Mapping, Protocol
 from .goal import GoalGraph
 from .relations import Relation, decompose
 from .results import FailureCode, SkillResult, Status
+from .watch import compare
 
 Skill = Callable[[dict], SkillResult]
 Replanner = Callable[[GoalGraph, list], "GoalGraph | None"]
@@ -30,13 +31,15 @@ class Report:
     unmet: list = field(default_factory=list)
     replans: int = 0
     success: bool = False
+    disturbed: dict = field(default_factory=dict) # object -> what happened to it that no step was meant to do, unless it was put right later
 
     def failures(self) -> list:
         return [r for r in self.results if not r.succeeded]
 
     def summary(self) -> str:
         head = "done" if self.success else f"{len(self.unmet)} unmet: " + ", ".join(r.key() for r in self.unmet)
-        return f"{head}; {len(self.skipped)} already true, {len(self.failures())} failed steps, {self.replans} replans"
+        side = "; also: " + ", ".join(self.disturbed.values()) if self.disturbed else ""
+        return f"{head}; {len(self.skipped)} already true, {len(self.failures())} failed steps, {self.replans} replans{side}"
 
 
 class Executive:
@@ -86,6 +89,35 @@ class Executive:
                 name, args, FailureCode.ERROR, Status.ABORTED, visual_diff=f"{type(e).__name__}: {e}"
             )
 
+    # ---- the rest of the table ----------------------------------------------------------
+    def _snapshot(self) -> dict:
+        fn = getattr(self.state, "snapshot", None)
+        try:
+            return fn() if fn else {}
+        except Exception:       # no picture, no comparison: never a reason to stop
+            return {}
+
+    def _side_effect(self, before: dict, relation: Relation, name: str, args: dict, report: Report) -> SkillResult | None:
+        """What the last skill call did to objects it was not about. A failed result when the planner should hear of it."""
+        if not before:
+            return None
+        mine = {relation.obj, *relation.objs, args.get("object")}
+        changes = compare(before, self._snapshot(), mine)
+        if not changes:
+            return None
+        done = {r.obj for r in report.goal.relations if r.obj}      # part of the goal: the main loop sees by itself that its relation broke
+        for c in changes:
+            if c.serious:
+                report.disturbed[c.name] = c.text
+            if report.results:
+                report.results[-1].evidence = "; ".join(x for x in (report.results[-1].evidence, c.text) if x)
+        told = [c for c in changes if c.serious and c.name not in done]
+        if not told:
+            return None
+        return SkillResult.fail("watch", {"after": name, "object": told[0].name}, FailureCode.OBJECT_MOVED, visual_diff="; ".join(c.text for c in told),
+                                post={"lifted_along": (any(c.lifted for c in told), 1.0)},
+                                retry_suggestion="nobody asked for this; if it matters, add to the goal what should be true for it, e.g. on(object, table)")
+
     # ---- one relation -------------------------------------------------------------------
     def _achieve(self, relation: Relation, report: Report) -> tuple[bool, list]:
         failures: list = []
@@ -98,15 +130,23 @@ class Executive:
             report.results.append(result)
             return False, [result]
         for attempt in range(1, self.max_attempts + 1):
-            failed = None
+            failed = side = None
             for name, args in decompose(relation, self.flat):
+                before = self._snapshot()
                 result = self.dossier.check(name, args) if self.dossier else None
                 if result is None:
                     result = self._call(name, args)
                 result.attempts = attempt
                 report.results.append(result)
+                side = self._side_effect(before, relation, name, args, report)
+                if side is not None:
+                    report.results.append(side)
+                    self._ask.append(side)                     # the main loop asks what to do about it once this object is put down
                 if not result.succeeded:
                     failed = result
+                    break
+                if side is not None and side.post["lifted_along"][0]:   # stop before it gets worse
+                    failed = side
                     break
             if failed is None:
                 holds, conf = self.state.holds(relation)
@@ -124,6 +164,8 @@ class Executive:
             failures.append(failed)
             if "recover" in self.skills:  # e.g. open the gripper and go home so the camera sees the table
                 report.results.append(self._call("recover", {}))
+            if failed is side:
+                break
             fix = self.recoveries.get(failed.failure_code)
             if fix in self.skills and attempt < self.max_attempts and "object" in failed.args:   # nudge and friends act on one object
                 fixed = self._call(fix, dict(failed.args))
@@ -135,6 +177,15 @@ class Executive:
                 break
         return False, failures
 
+    def _replan(self, goal: GoalGraph, failures: list, report: Report) -> GoalGraph | None:
+        report.replans += 1
+        self._emit("replan", failures=[f.to_text() for f in failures], stage="asking")
+        new_goal = self.replanner(goal, failures)
+        self._emit("replan", failures=[], stage="answered", goal=None if new_goal is None else new_goal.to_dict())
+        if new_goal is not None:
+            report.goal = new_goal
+        return new_goal
+
     # ---- the whole goal -----------------------------------------------------------------
     def run(self, goal: GoalGraph) -> Report:
         report = Report(goal=goal)
@@ -145,6 +196,7 @@ class Executive:
             self._emit("relation", key=r.key(), state="met", note="already true")
         gave_up: set = set()      # failed since the last success; retried after anything else succeeds
         last_failures: list = []
+        self._ask: list = []      # side effects the planner has not been asked about yet
         runs = 0
         while runs < 4 * len(goal.relations) + 4:
             # re-check everything each time: placing one object can knock another out
@@ -155,13 +207,9 @@ class Executive:
             if not pending:
                 stuck = [r for r in goal.relations if not self.state.holds(r)[0]]
                 if stuck and self.replanner and report.replans < self.max_replans:
-                    report.replans += 1
-                    self._emit("replan", failures=[f.to_text() for f in last_failures], stage="asking")
-                    new_goal = self.replanner(goal, last_failures)
-                    self._emit("replan", failures=[], stage="answered", goal=None if new_goal is None else new_goal.to_dict())
+                    new_goal = self._replan(goal, last_failures, report)
                     if new_goal is not None:
                         goal, gave_up = new_goal, set()
-                        report.goal = goal
                         continue
                 break
             runs += 1
@@ -173,6 +221,16 @@ class Executive:
                     self.dossier.mark_failed(pending[0])
                 self.dossier.refresh(goal)
                 self._emit("dossier", **self.dossier.to_dict())
+            asked, self._ask = self._ask, []
+            if asked and self.replanner and report.replans < self.max_replans:
+                goal = self._replan(goal, asked, report) or goal
+                gave_up.clear()
+                continue
+            if asked and not ok:      # nobody to ask: try again, the table is different now
+                last_failures = failures
+                if runs >= 2 * len(goal.relations) + 2:
+                    gave_up.add(pending[0])
+                continue
             if ok:
                 gave_up.clear()       # the scene changed (a blocked object may be free now): try everything again
             else:
@@ -180,4 +238,6 @@ class Executive:
                 gave_up.add(pending[0])
         report.unmet = [r for r in goal.relations if not self.state.holds(r)[0]]
         report.success = not report.unmet
+        put_right = {r.obj for r in goal.relations if r.obj and r not in report.unmet}
+        report.disturbed = {n: t for n, t in report.disturbed.items() if n not in put_right}
         return report

@@ -85,12 +85,16 @@ def fit_plane(points: np.ndarray, iters: int = 300, tol: float = 0.002, max_poin
     return n, float(-n @ c0)
 
 
+MIN_AREA, RGB_MIN_AREA = 0.6e-4, 1.7e-4      # m^2 on the table: smaller clusters are noise
+
+
 class TableDiscovery:
     def __init__(self, fixtures: FixtureRegistry, cam_pos: np.ndarray, cam_rot: np.ndarray, reference_rgb: np.ndarray | None = None,
-                 min_height: float = 0.006, min_area_px: int = 40, rgb_threshold: float = 40.0, rgb_min_area_px: int = 120,
+                 min_height: float = 0.006, min_area_px: int | None = None, rgb_threshold: float = 40.0, rgb_min_area_px: int | None = None,
                  rgb_exclude_px: int = 8, refiner=None):
         """min_height: how far above the table plane a point must be (about 3x the 2 mm depth noise we test with).
-        min_area_px: smaller clusters are noise (at 0.5 m one pixel is about 1.2 mm, 40 px is about 0.6 cm^2).
+        min_area_px, rgb_min_area_px: smaller clusters are noise. None: 0.6 cm^2 and 1.7 cm^2 on the table, whatever the camera's height
+        (40 and 120 px at 0.5 m, where a pixel is 1.2 mm; 9 and 27 px at 1.2 m).
         reference_rgb: image of the empty table for the colour cue; rgb_threshold: colour distance (0-441) that counts as changed;
         rgb_exclude_px: the colour cue ignores this many pixels around depth clusters (shadows, soft edges)."""
         self.fixtures, self.cam_pos, self.cam_rot, self.reference_rgb = fixtures, cam_pos, cam_rot, reference_rgb
@@ -112,6 +116,9 @@ class TableDiscovery:
     def __call__(self, frame: CameraFrame) -> list[Candidate]:
         P = world_points(frame, self.cam_pos, self.cam_rot)
         valid = np.isfinite(P).all(axis=-1)
+        px = (float(np.median(frame.depth[valid])) / frame.intrinsics[0, 0]) ** 2 if valid.any() else 1.44e-6      # table area under one pixel
+        min_area = self.min_area_px if self.min_area_px is not None else max(8, round(MIN_AREA / px))
+        rgb_min_area = self.rgb_min_area_px if self.rgb_min_area_px is not None else max(20, round(RGB_MIN_AREA / px))
         ignore = self.fixtures.mask(P) | ~valid
         flat = P[~ignore]
         self.plane = fit_plane(flat if len(flat) > 500 else P[valid])
@@ -119,12 +126,12 @@ class TableDiscovery:
         height = np.where(valid, P @ n + d, 0.0)
 
         depth_mask = ndimage.binary_opening((height > self.min_height) & ~ignore, structure=_EIGHT)
-        cands = self._clusters(depth_mask, P, frame, self.min_area_px, {"depth"})
+        cands = self._clusters(depth_mask, P, frame, min_area, {"depth"})
         if self.reference_rgb is not None:
             diff = np.linalg.norm(frame.rgb.astype(float) - self.reference_rgb.astype(float), axis=-1)
             near = ndimage.binary_dilation(depth_mask, iterations=self.rgb_exclude_px)
             rgb_mask = ndimage.binary_opening((diff > self.rgb_threshold) & ~ignore & ~near & (height < self.min_height), structure=_EIGHT)
-            cands += self._clusters(rgb_mask, P, frame, self.rgb_min_area_px, {"rgb"})
+            cands += self._clusters(rgb_mask, P, frame, rgb_min_area, {"rgb"})
         if self.refiner is not None:
             cands = self.refiner(frame, cands, self, P, height)
         for i, c in enumerate(cands):

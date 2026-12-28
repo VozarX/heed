@@ -189,7 +189,10 @@ class WorldModel:
 
     def confirm_on(self, obj: str, below: str) -> bool:
         """After a release onto `below`: remember the stack, look again, and say whether it stands at the right height."""
-        self.stack[obj] = below
+        if below == "table":
+            self.stack.pop(obj, None)
+        else:
+            self.stack[obj] = below
         self._snap = None
         return self.holds_on(obj, below)[0]
 

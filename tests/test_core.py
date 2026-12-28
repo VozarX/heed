@@ -306,3 +306,75 @@ def test_recoveries_can_be_turned_off():
     rep = Executive(_with_nudge(t, [True]), t, recoveries={}).run(goal(("apple", "bowl"), ("banana", "bowl")))
     assert ("nudge", "apple") not in t.calls
     assert rep.success   # still done: apple is retried after banana succeeds
+
+
+# ---- the rest of the table (core/watch.py) -------------------------------------------------
+class WatchedTable(FakeTable):
+    """A block lies on the banana: picking the banana takes it along, unless it was moved first. `falls`: placing X knocks Y off the table."""
+
+    def __init__(self, places, on=None, falls=None):
+        super().__init__(places)
+        self.on, self.falls = dict(on or {}), dict(falls or {})
+
+    def pick(self, args):
+        self.on.pop(args["object"], None)
+        return super().pick(args)
+
+    def place(self, args):
+        what = self.held
+        r = super().place(args)
+        for top, below in list(self.on.items()):
+            if below == what:
+                self.loc[top] = args["container"]
+                self.on.pop(top)
+        if what in self.falls:
+            self.loc[self.falls.pop(what)] = "floor"
+        return r
+
+    def recover(self, args):
+        if self.held:
+            self.loc[self.held] = "table"
+            self.on = {t: b for t, b in self.on.items() if b != self.held}       # it slides off when the thing below is put down
+            self.held = None
+        return super().recover(args)
+
+    def snapshot(self):
+        out = {}
+        for n, place in self.loc.items():
+            up = n == self.held or self.on.get(n) == self.held and self.held is not None
+            where = f"on top of {self.on[n]}" if n in self.on else "fallen off the table" if place == "floor" else "on the table" if place in ("table", "gripper") else f"in the {place}"
+            out[n] = (where, (0.0, 0.0, 0.2 if up else 0.01))
+        return out
+
+
+def test_an_object_that_is_lifted_along_is_not_carried_into_the_bin():
+    t = WatchedTable({"banana": "table", "blue_block": "table"}, on={"blue_block": "banana"})
+    asked = []
+    rep = Executive(t.skills(with_recover=True), t, replanner=lambda g, f: asked.append([x.to_text() for x in f])).run(goal(("banana", "bin")))
+    assert rep.success and t.loc == {"banana": "bin", "blue_block": "table"}
+    assert len(asked) == 1 and "lifted along" in asked[0][0]
+    t = WatchedTable({"banana": "table", "blue_block": "table"}, on={"blue_block": "banana"})     # the same without a model to ask
+    rep = Executive(t.skills(with_recover=True), t).run(goal(("banana", "bin")))
+    assert rep.success and t.loc["blue_block"] == "table"
+
+
+def test_the_planner_hears_what_else_changed_and_can_have_it_put_right():
+    t = WatchedTable({"banana": "table", "apple": "bowl"})
+    t.knock_out = {"banana": "apple"}
+    more = goal(("banana", "bin"), ("apple", "bowl"))
+    rep = Executive(t.skills(with_recover=True), t, replanner=lambda g, f: more).run(goal(("banana", "bin")))
+    assert rep.success and rep.replans == 1 and t.loc["apple"] == "bowl" and rep.disturbed == {}
+
+
+def test_what_cannot_be_put_right_is_said_and_asked_only_once():
+    t = WatchedTable({"banana": "table", "apple": "table"}, falls={"banana": "apple"})
+    calls = []
+    rep = Executive(t.skills(with_recover=True), t, replanner=lambda g, f: calls.append(f)).run(goal(("banana", "bin")))
+    assert rep.success and len(calls) == 1 and "apple was on the table and is now fallen off the table" in rep.summary()
+
+
+def test_small_moves_and_shifts_in_a_container_are_no_reason_to_ask():
+    from smartarm.core.watch import compare
+    a = {"x": ("on the table", (0, 0, 0)), "y": ("in the bin", (0, 0, 0)), "z": ("on the table", (0, 0, 0)), "gone": ("on the table", (0, 0, 0))}
+    b = {"x": ("on the table", (0.01, 0, 0)), "y": ("in the bin", (0.05, 0, 0.03)), "z": ("on the table", (0.05, 0, 0))}
+    assert [(c.name, c.serious) for c in compare(a, b)] == [("z", False)]

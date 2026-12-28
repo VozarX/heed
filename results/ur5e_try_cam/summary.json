@@ -1,0 +1,28 @@
+{
+  "S0": {
+    "n": 1,
+    "successes": 0,
+    "rate": 0.0,
+    "ci": [
+      0.0,
+      0.7934567085261071
+    ],
+    "mean_sim_seconds_success": null,
+    "mean_placed": 3.0,
+    "failure_codes": {
+      "PLACED_OUTSIDE": 2,
+      "COLLISION": 6
+    },
+    "unmet_objects": {
+      "apple": 1,
+      "purple_block": 1
+    },
+    "errors": 0,
+    "camera": {
+      "agree": 1,
+      "n": 1,
+      "camera_says_tidy": 0,
+      "truth_reads": 495
+    }
+  }
+}

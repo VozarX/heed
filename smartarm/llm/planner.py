@@ -39,7 +39,7 @@ Rules:
 - You only know the table as it is NOW and what was said in this conversation. You do not know where things were earlier, so you cannot put something "back where it was"; say so, or ask which region the person means (left_half, right_half, ...).
 - If the request is unclear, impossible with these relations, or about things not on the table, return "goal": [] and use "say" to ask one short question or give the reason.
 - If a relation is marked "no skill for this yet", still write it (the robot will report it cleanly) and tell the person plainly that it cannot do that yet. Never say that about the other relations: pick, place, place_on, place_at and push_to all exist.
-- The arm cannot take an object out of a container yet. If the person asks for that, say so instead of writing a goal that needs it.
+- The arm can take an object out of a container again. Do it when the person asks for it, or when something got into a container by mistake.
 
 Scene:
 %(scene)s

@@ -15,3 +15,12 @@ datasets/
 # 2.6 recorded clips
 audio_in/
 camera_desk/
+
+# scans of the unseen-objects test (scripts/fetch_unseen.py downloads them)
+assets/unseen/
+
+# scratch work, logs and videos of failed episodes
+scratch/
+*.log
+MUJOCO_LOG.TXT
+results/**/videos/

@@ -25,6 +25,8 @@ class ObjectEstimate:
     half_width: float      # half the object's size across the jaws (sphere/capsule radius, box half-side)
     half_length: float = 0.0   # half the size along `yaw` (generic estimates only; 0 = unknown)
     fill: float = 0.0          # footprint area / its smallest enclosing rectangle (generic only): ~1 flat-sided, ~0.79 round
+    grasp_z: float | None = None   # fingertip height chosen by a grasp finder; None: `pick` works it out from the height
+    open_extra: float | None = None   # how much wider than the object the jaws open (m), chosen by a grasp finder where a neighbour is close
 
 
 def yaw_of(quat, kind: str = "box") -> float:
@@ -69,7 +71,21 @@ class GroundTruthState:
         for c in w.containers:
             if w.is_in_container(name, c):
                 return f"in the {c}"
-        return "on the table"
+        return "fallen off the table" if w.object_poses()[name].position[2] < -0.02 else "on the table"
+
+    def snapshot(self) -> dict:
+        """name -> (where, position) for everything on the table, for the check on what a step did to the other objects (core/watch.py)."""
+        w, poses = self.world, self.world.object_poses()
+        here = {n: p.position for n, p in poses.items() if p.position[2] > 0 or n in getattr(self, "_seen", ())}
+        self._seen = set(here)                    # what falls off the table stays in the list; what is parked out of sight never enters it
+        out = {}
+        for n, p in here.items():
+            where = self.where(n)
+            if where == "on the table":
+                below = next((o for o in here if o != n and check_truth(Relation("on", n, o), w)[0]), None)
+                where = f"on top of {below}" if below else where
+            out[n] = (where, tuple(float(v) for v in p))
+        return out
 
     def evidence(self, relation: Relation) -> str:
         """The numbers behind check_truth for the relations that have a simple measure."""

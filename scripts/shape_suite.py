@@ -38,6 +38,8 @@ def run(args) -> list[dict]:
     cfg = shape_config(load_config(arm=args.arm))
     if args.look:
         cfg["arm"]["grasp"]["wrist_look"] = {"enabled": True}
+    if args.script:
+        cfg["arm"]["grasp"]["depth_pick"] = False
     if args.no_pinch:
         cfg["arm"]["grasp"]["table_pinch"] = False
     pert = None
@@ -130,6 +132,7 @@ def main() -> None:
     ap.add_argument("--perturb-cm", type=float, default=0.0, help="truth mode: move the planning estimate by up to this many cm (overhead-camera error)")
     ap.add_argument("--perturb-deg", type=float, default=25.0, help="... and turn its heading by up to this many degrees")
     ap.add_argument("--no-pinch", action="store_true", help="switch the low pinch for thin objects off (the A2 'before')")
+    ap.add_argument("--script", action="store_true", help="the box script alone, without the depth grasp finder")
     ap.add_argument("--look", action="store_true", help="wrist-camera look at hover (A3)")
     ap.add_argument("--json", default="")
     ap.add_argument("--md", default="")

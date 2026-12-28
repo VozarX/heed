@@ -1,0 +1,15 @@
+Loading  HuggingFaceTB/SmolVLM2-500M-Video-Instruct weights ...
+Reducing the number of VLM layers to 16 ...
+Loading weights from local directory
+
+== first frame of an episode (128 samples), mean absolute error per joint in rad (gripper in its own units: 0.02 open .. 0.78 closed)
+  policy, first step  : [0.009 0.007 0.006 0.006 0.004 0.008 0.022]  mean over joints 0.009
+  policy, whole chunk : [0.018 0.013 0.008 0.009 0.003 0.014 0.021]  mean over joints 0.012
+  stay at the state   : [0.059 0.025 0.01  0.018 0.    0.015 0.211]  mean over joints 0.048
+  dataset mean        : [1.357 0.557 0.116 0.443 0.    0.064 0.236]  mean over joints 0.396
+
+== random frames (128 samples), mean absolute error per joint in rad (gripper in its own units: 0.02 open .. 0.78 closed)
+  policy, first step  : [0.006 0.007 0.005 0.007 0.003 0.005 0.02 ]  mean over joints 0.008
+  policy, whole chunk : [0.014 0.017 0.011 0.02  0.003 0.011 0.013]  mean over joints 0.013
+  stay at the state   : [0.141 0.078 0.033 0.077 0.    0.044 0.186]  mean over joints 0.08
+  dataset mean        : [0.655 0.289 0.164 0.208 0.    0.403 0.243]  mean over joints 0.28

@@ -62,8 +62,34 @@ def test_place_on_reports_missing_pieces(rig):
         assert sk.place_on({"target": "blue_block"}).failure_code is FailureCode.NOT_DETECTED
     finally:
         sk.plan_locate = real
-    assert sk.place_on({"target": "table"}).failure_code is FailureCode.ERROR                 # table is place_at's job
     sk.recover({})
+
+
+def _heights(arm, name, run):
+    """The object's height at every step while `run` does something."""
+    w, out, real = arm.world, [], arm.world.step
+    def step(*a, **k):
+        r = real(*a, **k)
+        out.append(float(w.object_poses()[name].position[2]))
+        return r
+    w.step = step
+    try:
+        return run(), out
+    finally:
+        w.step = real
+
+
+@pytest.mark.parametrize("how", ["place_on", "recover"])
+def test_an_object_is_put_down_on_the_table_never_dropped(rig, how):
+    arm, sk = scene(rig, 102, keep=("blue_block", "green_block"))
+    pick_ok(sk, "green_block")
+    r, z = _heights(arm, "green_block", (lambda: sk.place_on({"target": "table"})) if how == "place_on" else (lambda: sk.recover({})))
+    assert r.succeeded, r.to_text()
+    w = arm.world
+    assert check_truth(Relation("on", "green_block", "table"), w)[0] and sk.held is None
+    falls = [a - b for a, b in zip(z, z[1:])]
+    assert max(falls) < 0.02                                   # one 30 Hz step: a fall from the carrying height moves far more than this
+    assert min(np.linalg.norm(w.object_poses()["green_block"].position[:2] - w.object_poses()["blue_block"].position[:2]), 1) > 0.05
 
 
 # ---- place_at -------------------------------------------------------------------------------
