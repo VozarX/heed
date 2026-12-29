@@ -19,7 +19,7 @@ from scipy import ndimage
 from ..hardware.base import CameraFrame
 from .fixtures import FixtureRegistry
 from .geometry import axis_yaw
-from .outlines import join
+from .outlines import join, join_instances
 
 _EIGHT = np.ones((3, 3), bool)
 
@@ -166,7 +166,8 @@ class TableDiscovery:
             if self.repair:           # a bump in the noise is not an object: what has no colour of its own must stand out clearly
                 coloured = np.any(seen, axis=0) if seen else np.zeros(valid.shape, bool)
                 heights = [m for m in heights if (m & coloured).any() or np.nanpercentile(height[m], 90) > 6.0 * self.noise]
-            joined = join(heights, seen, max(6, round(OUTLINE_MIN_AREA / px)), halo_px=HALO_PX if self.repair else 0)
+            put_together = join_instances if getattr(self.outliner, "instances", False) else join
+            joined = put_together(heights, seen, max(6, round(OUTLINE_MIN_AREA / px)), halo_px=HALO_PX if self.repair else 0)
             if self.repair:
                 from smartarm.skills.depth_grasp import clean_with_outlines
                 P, height = clean_with_outlines(P, height, [m for m, _ in joined], frame.intrinsics, self.cam_pos, self.cam_rot, plane=(n, d), table_noise=min_height)

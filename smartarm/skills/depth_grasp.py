@@ -369,6 +369,11 @@ class CheckedPick:
         h = before[mask]
         return float((np.abs(after[mask] - h) < np.minimum(0.008, 0.5 * np.maximum(h, 0.002))).mean())
 
+    @staticmethod
+    def looks_same(before: np.ndarray, after: np.ndarray, mask: np.ndarray, change: float = 25.0) -> float:
+        """Share of the old outline that has kept its colour."""
+        return float((np.linalg.norm(before[mask].astype(float) - after[mask].astype(float), axis=-1) < change).mean())
+
     def holds(self, gap_lift: float, gap_home: float, width: float, there: float) -> bool:
         """The verdict: something is between the pads, it is about as wide as what was aimed at (soft or sloping things may be a good deal narrower), it did not
         slip on the way, and the object has left its place."""
@@ -404,6 +409,8 @@ class CheckedPick:
             at_home = self._gap()
             f2, d2 = look()
             there = self.still_there(before, mask, self._heights(f2, d2))
+            if getattr(d2, "outliner", None) is None and getattr(d2, "repair", False) and np.median(before[mask]) < max(0.012, 3 * d2.noise):
+                there = self.looks_same(frame.rgb, f2.rgb, mask)       # too low to tell by its height in a quick look: is its picture still there?
             held = self.holds(at_lift, at_home, self.finder.chosen.width, there)
             if held and self.on_table is not None and self.on_table(name):
                 held, there = False, 1.0                           # something is in the fingers, but the object only moved aside: they hold a neighbour

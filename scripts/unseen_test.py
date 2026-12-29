@@ -113,6 +113,71 @@ def outlines(arm, target: str) -> dict:
     return checked(arm, target, outliner=TableColour())
 
 
+TRACER, CLIENT = [], []      # loaded once per run
+
+
+def eyes(arm, target: str) -> dict:
+    """The complete chain: the vision model finds the objects, SAM 2 traces them, depth and grasp finder as in `outlines`. Only WHICH of the found objects is meant
+    is still told by the simulator."""
+    from smartarm.perception.eyes import Eyes
+    w = arm.world
+    if STUB[0]:
+        from smartarm.perception.eyes_stub import SimTracer, SimVision
+        e = Eyes(SimVision(w), SimTracer(w))
+    else:
+        if not CLIENT:
+            import torch
+            from smartarm.llm.client import LLMClient
+            from smartarm.perception.openvocab import HFBackend
+            torch.set_num_threads(2)                  # several windows share the processor
+            CLIENT.append(LLMClient.from_config())
+            TRACER.append(HFBackend(owl=None))
+        e = Eyes(CLIENT[0], TRACER[0], sharp=lambda: w.render_sharp("overhead"))
+    first = {}
+
+    def outliner(rgb, height, ignore):
+        got = e(rgb, height, ignore)
+        if not first:                                 # for the report: did the first look find the target, and how well was it traced?
+            true = w.render_masks("overhead")[target]
+            y, x = np.nonzero(true)
+            t = (x.min(), y.min(), x.max() + 1, y.max() + 1)
+            cut = [max(0, min(b[2], t[2]) - max(b[0], t[0])) * max(0, min(b[3], t[3]) - max(b[1], t[1])) for _, b, _ in e.named]
+            box = [c / ((b[2] - b[0]) * (b[3] - b[1]) + (t[2] - t[0]) * (t[3] - t[1]) - c) for c, (_, b, _) in zip(cut, e.named)]
+            k = int(np.argmax(box)) if box else -1
+            first.update(box_iou=round(float(box[k]), 2) if box else 0.0, trace_iou=round(max([float((m & true).sum() / (m | true).sum()) for m in got] + [0.0]), 2),
+                         name=e.named[k][0] if box and box[k] > 0.3 else "", size_px=int(true.sum()),
+                         invented=0 if not got else sum(not any((m & o).any() for o in w.render_masks("overhead").values()) for m in got))
+            if PICTURES[0]:
+                keep_picture(rgb, e.named, true, PICTURES[0] / f"{target}_{int(1000 * abs(w.object_poses()[target].position[0]))}.png")
+        return got
+    outliner.slow, outliner.instances = True, True
+    r = checked(arm, target, outliner=outliner)
+    return dict(r, **first, looks=len(e.log), find_s=round(sum(v["find_s"] for v in e.log), 1), trace_s=round(sum(v.get("trace_s", 0) for v in e.log), 1), cost=round(sum(v["cost"] for v in e.log), 5))
+
+
+STUB = [False]     # --stub
+PICTURES = [None]  # where method eyes keeps what it saw
+
+
+def keep_picture(rgb, named, true, path: Path) -> None:
+    """The first look: every box and outline with its name, and a white ring round the target."""
+    from PIL import Image, ImageDraw
+    from scipy import ndimage
+    im = rgb.copy()
+    colours = [(230, 40, 40), (30, 120, 240), (20, 160, 60), (200, 60, 200), (240, 140, 0), (0, 170, 170)]
+    for i, (_, _, m) in enumerate(named):
+        im[ndimage.binary_dilation(m) & ~m] = colours[i % 6]
+    im = Image.fromarray(im).resize((1280, 960), Image.NEAREST)
+    d = ImageDraw.Draw(im)
+    for i, (n, b, _) in enumerate(named):
+        d.rectangle([2 * v for v in b], outline=colours[i % 6])
+        d.text((2 * b[0], 2 * b[1] - 14), n, fill=(0, 0, 0))
+    y, x = np.nonzero(true)
+    d.ellipse([2 * x.min() - 30, 2 * y.min() - 30, 2 * x.max() + 30, 2 * y.max() + 30], outline=(255, 255, 255), width=2)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    im.save(path)
+
+
 def checked(arm, target: str, outliner=None) -> dict:
     """`depth`, then "am I holding it?" from the finger position and a second depth picture, and another grasp if not (CheckedPick)."""
     from smartarm.perception import GenericLocator
@@ -126,12 +191,12 @@ def checked(arm, target: str, outliner=None) -> dict:
         real = RealDepth(sum(map(ord, target)) + int(1000 * abs(w.object_poses()[target].position[0])))
     loc, best = GenericLocator(w, depth_noise=NOISE[0], outliner=outliner, real_depth=real, repair=not RAW[0]), [0.0]
 
-    def look():
-        frame, _, disc = loc._discover()
+    def look(quick=True):
+        frame, _, disc = loc._discover(quick)
         return frame, disc
 
     def locate(name):
-        frame, disc = look()
+        frame, disc = look(quick=False)
         c = by_outline(w, loc, name, best)
         return None if c is None else (c.mask, frame, disc)
 
@@ -149,7 +214,7 @@ def checked(arm, target: str, outliner=None) -> dict:
     return dict(said=r["said"], code=r["why"], note="", outline_iou=round(best[0], 2), tries=r["tries"], log=cp.log, let_go_though_held=sum(seen))
 
 
-METHODS = {"outlines": outlines, "checked": checked, "truth": scripted_truth, "camera": scripted_camera, "depth": depth_grasp}
+METHODS = {"eyes": eyes, "outlines": outlines, "checked": checked, "truth": scripted_truth, "camera": scripted_camera, "depth": depth_grasp}
 
 
 def read_rows(out: Path) -> list[dict]:
@@ -213,11 +278,53 @@ def report(rows: list[dict], title: str) -> str:
     return "\n".join(out)
 
 
+def sample(pool: list, n: int) -> list:
+    """n trials, the same ones every time, each kind of shape in proportion; no object twice while others are left."""
+    rng, by = np.random.default_rng(2912), defaultdict(list)
+    for i in rng.permutation(len(pool)):
+        by[pool[i][0]["shape_class"]].append(pool[i])
+    out = []
+    for c in sorted(by):
+        seen, first, second = set(), [], []
+        for o, t in by[c]:
+            (second if o["name"] in seen else first).append((o, t))
+            seen.add(o["name"])
+        out += [(v, (i + 0.5) / len(by[c])) for i, v in enumerate(first + second)]
+    return [v for v, _ in sorted(out, key=lambda v: v[1])[:n]]
+
+
+def seeing(rows: list[dict]) -> str:
+    rs = [r for r in rows if "box_iou" in r]
+    if not rs:
+        return ""
+    n, looks = len(rs), sum(r["looks"] for r in rs)
+    small = sorted(r["size_px"] for r in rs if r["box_iou"] < 0.5)
+    return "\n".join([
+        "Seeing, first look at each scene:",
+        f"  the vision model put a box on the target (overlap 0.5 or more): {sum(r['box_iou'] >= 0.5 for r in rs)} of {n}" + (f"; the others cover {small} pixels" if small else ""),
+        f"  a good outline of it from SAM 2 (overlap 0.5 / 0.75 or more): {sum(r['trace_iou'] >= 0.5 for r in rs)} / {sum(r['trace_iou'] >= 0.75 for r in rs)} of {n}",
+        f"  things it saw where there is nothing: {sum(r['invented'] for r in rs)}",
+        f"  time per look: {sum(r['find_s'] for r in rs) / looks:.1f} s finding + {sum(r['trace_s'] for r in rs) / looks:.1f} s tracing; {looks / n:.1f} looks per object; {sum(r['cost'] for r in rs):.3f} USD in all",
+    ])
+
+
+def side_by_side(a: list[dict], b: list[dict], name: str) -> str:
+    A, B = ({(r["target"], r["trial"]): r for r in v} for v in (a, b))
+    both = sorted(A.keys() & B.keys())
+    out = [f"The same {len(both)} trials: {sum(A[k]['held'] for k in both)} picked here, {sum(B[k]['held'] for k in both)} in {name}"]
+    for title, x, y in (("only here", A, B), ("only there", B, A)):
+        out.append(f"  {title}: " + (", ".join(f"{k[0]} ({A[k]['code'] or 'dropped' if not A[k]['held'] else B[k]['code'] or 'dropped'})" for k in both if x[k]["held"] and not y[k]["held"]) or "none"))
+    return "\n".join(out)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--method", choices=list(METHODS), default="camera")
     ap.add_argument("--split", choices=["dev", "test"], default="dev")
     ap.add_argument("--trials", type=int, default=2, help="per object, each at another place and heading")
+    ap.add_argument("--sample", type=int, default=0, help="only this many trials, drawn at random but always the same ones, spread over the kinds of shape")
+    ap.add_argument("--stub", action="store_true", help="method eyes without the internet: the simulator plays the vision model and SAM 2")
+    ap.add_argument("--versus", default="", help="a folder with results of another method: the same trials side by side")
     ap.add_argument("--only", nargs="*", default=[], help="these objects only")
     ap.add_argument("--part", default="1/1", help="k/n: run only the k-th of n parts, to use several windows at once (same --out)")
     ap.add_argument("--tries", type=int, default=3, help="method checked: grasps per object")
@@ -227,53 +334,67 @@ def main() -> None:
     ap.add_argument("--camera", type=float, default=0.0, help="hang a camera with the D435i's real field of view this high above the table (m)")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
-    NOISE[0], TRIES[0], REAL[0], CAMERA[0], RAW[0] = a.noise / 1000, a.tries, a.real, a.camera, a.no_repair
+    NOISE[0], TRIES[0], REAL[0], CAMERA[0], RAW[0], STUB[0] = a.noise / 1000, a.tries, a.real, a.camera, a.no_repair, a.stub
     if a.split == "test":
         print("TEST objects: these are the final numbers. Do not change a method after looking at them.")
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
+    if a.method == "eyes":
+        PICTURES[0] = out / "pictures"
     log = out / ("trials.jsonl" if a.part == "1/1" else f"trials.{a.part.replace('/', 'of')}.jsonl")      # one file for each window: two that write to one file on a Windows drive garble each other's lines
     read = lambda: read_rows(out)  # noqa: E731
     done = {(r["target"], r["trial"]) for r in read()}
     objects = load_list()
     k, n = map(int, a.part.split("/"))
-    todo = [o for o in objects if o["split"] == a.split and (not a.only or o["name"] in a.only)][k - 1::n]
+    pool = [(o, t) for o in objects if o["split"] == a.split and (not a.only or o["name"] in a.only) for t in range(a.trials)]
+    if a.sample:
+        pool = sample(pool, a.sample)
+    todo = pool[k - 1::n]
     t0 = time.time()
-    for o in todo:
-        for trial in range(a.trials):
-            if (o["name"], trial) in done:
-                continue
-            seed, names = 40_000 + 100 * trial + sum(map(ord, o["name"])) % 97, None
-            for attempt in range(8):                       # long objects do not fit every draw: draw again
-                cfg, target, others = unseen_config(o["name"], seed + 1000 * attempt, distractors=2 if attempt < 5 else 1, objects=objects)
-                if CAMERA[0]:
-                    cam = cfg["sim"]["cameras"]["overhead"]
-                    cam.update(pos=[0.45, 0.0, CAMERA[0]], fovy=2 * math.degrees(math.atan(240 / 613)))
-                try:
-                    arm = SimArm(cfg=cfg)
-                    arm.world.reset(seed + 1000 * attempt, [target, *others])
-                    names = others
-                    break
-                except RuntimeError:
-                    close(arm)
-                    continue
-            if names is None:
-                print(f"{o['name']}: no place on the table", flush=True)
-                continue
-            arm.stop()
-            z0, t1 = float(arm.world.object_poses()[target].position[2]), time.time()
+    for o, trial in todo:
+        if (o["name"], trial) in done:
+            continue
+        seed, names = 40_000 + 100 * trial + sum(map(ord, o["name"])) % 97, None
+        for attempt in range(8):                       # long objects do not fit every draw: draw again
+            cfg, target, others = unseen_config(o["name"], seed + 1000 * attempt, distractors=2 if attempt < 5 else 1, objects=objects)
+            if CAMERA[0]:
+                cam = cfg["sim"]["cameras"]["overhead"]
+                cam.update(pos=[0.45, 0.0, CAMERA[0]], fovy=2 * math.degrees(math.atan(240 / 613)))
             try:
-                res = METHODS[a.method](arm, target)
-            except Exception as e:  # noqa: BLE001      a crash of the method is a failed pick, not the end of the run
-                res = dict(said=False, code="CRASH", note=f"{type(e).__name__}: {e}"[:160])
-            ok, lift = held(arm, target, z0)
-            row = dict(target=target, trial=trial, shape_class=o["shape_class"], split=a.split, method=a.method, held=ok, lift_m=round(lift, 3), others=others, seconds=round(time.time() - t1, 1), **res)
-            with log.open("a") as f:
-                f.write(json.dumps(row) + "\n")
-            close(arm)
-            print(f"{target[:38]:39s} {o['shape_class']:9s} {'PICKED' if ok else 'no    '} {res['code'] or ('' if ok else 'DROPPED'):15s} {row['seconds']:.0f}s", flush=True)
+                arm = SimArm(cfg=cfg)
+                arm.world.reset(seed + 1000 * attempt, [target, *others])
+                names = others
+                break
+            except RuntimeError:
+                close(arm)
+                continue
+        if names is None:
+            print(f"{o['name']}: no place on the table", flush=True)
+            continue
+        arm.stop()
+        z0, t1 = float(arm.world.object_poses()[target].position[2]), time.time()
+        try:
+            res = METHODS[a.method](arm, target)
+        except Exception as e:  # noqa: BLE001      a crash of the method is a failed pick, not the end of the run
+            if type(e).__name__ == "LLMError" or isinstance(e, (ImportError, NameError, AttributeError)):      # the service or our own code, not the method: do not score it
+                close(arm)
+                if getattr(e, "status", None) in (401, 402, 403) or not type(e).__name__ == "LLMError":
+                    raise
+                print(f"{o['name']}: no answer from the vision model ({e}); left out, run again to fill it in", flush=True)
+                continue
+            res = dict(said=False, code="CRASH", note=f"{type(e).__name__}: {e}"[:160])
+        ok, lift = held(arm, target, z0)
+        row = dict(target=target, trial=trial, shape_class=o["shape_class"], split=a.split, method=a.method, held=ok, lift_m=round(lift, 3), others=others, seconds=round(time.time() - t1, 1), **res)
+        with log.open("a") as f:
+            f.write(json.dumps(row) + "\n")
+        close(arm)
+        print(f"{target[:38]:39s} {o['shape_class']:9s} {'PICKED' if ok else 'no    '} {res['code'] or ('' if ok else 'DROPPED'):15s} {row['seconds']:.0f}s", flush=True)
     rows = read()
-    text = report(rows, f"Unseen objects, {a.split}, method {a.method}: {len(rows)} trials, " + (f"up to {a.tries} grasps each" if a.method in ("checked", "outlines") else "one try each"))
+    text = report(rows, f"Unseen objects, {a.split}, method {a.method}: {len(rows)} trials, " + (f"up to {a.tries} grasps each" if a.method in ("checked", "outlines", "eyes") else "one try each"))
+    if a.method == "eyes":
+        text += "\n\n" + seeing(rows)
+    if a.versus:
+        text += "\n\n" + side_by_side(rows, read_rows(Path(a.versus)), a.versus)
     (out / "report.md").write_text(text + "\n", encoding="utf-8")
     print(f"\n{text}\n({time.time() - t0:.0f} s)")
 

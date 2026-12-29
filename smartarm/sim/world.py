@@ -440,6 +440,13 @@ class SimWorld:
         K = np.array([[fy, 0, w / 2], [0, fy, h / 2], [0, 0, 1]])
         return CameraFrame(rgb=rgb, depth=d, intrinsics=K, timestamp=float(self.data.time))
 
+    def render_sharp(self, camera: str) -> np.ndarray:
+        """The colour picture in twice the pixels each way (the D435i's colour camera has them too), for a vision model."""
+        c = self.cfg["sim"]["cameras"][camera]
+        r = self._renderer(2 * c["height"], 2 * c["width"])
+        r.update_scene(self.data, camera=camera)
+        return r.render().copy()
+
     def render_masks(self, camera: str) -> dict[str, np.ndarray]:
         """Visible pixels of each object from `camera`, from the simulator's own labels (what a perfect segmenter would give).
         Simulation only: real perception must get masks from a detector."""

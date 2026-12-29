@@ -138,9 +138,11 @@ class GenericLocator:
         self.last_plane = None
         self.last_frame = None
 
-    def _discover(self):
+    def _discover(self, quick: bool = False):
+        """quick: a look after a grasp, for heights only. An outliner that takes seconds (`slow`) is left out of it."""
+        outliner = None if quick and getattr(self.outliner, "slow", False) else self.outliner
         from .discovery import TableDiscovery
-        disc = TableDiscovery.from_world(self.world, self.camera, use_reference=self.use_reference and self.outliner is None, refiner=self.refiner, outliner=self.outliner, repair=self.repair and self.real_depth is not None)   # containers may have moved since the last call
+        disc = TableDiscovery.from_world(self.world, self.camera, use_reference=self.use_reference and self.outliner is None, refiner=self.refiner, outliner=outliner, repair=self.repair and self.real_depth is not None)   # containers may have moved since the last call
         frame = self.world.render(self.camera, depth=True)
         if self.depth_noise:
             frame = type(frame)(frame.rgb, frame.depth + self.rng.normal(0, self.depth_noise, frame.depth.shape).astype(np.float32),

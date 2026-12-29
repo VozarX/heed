@@ -87,6 +87,7 @@ class ClassicalSkills(PlacingMixin, PushMixin):
         self.plan_failure = ""
         self.depth_pick = bool(gc.get("depth_pick", False)) if depth_pick is None else bool(depth_pick)
         self._looker = next((x for x in (scanner, plan_locate) if hasattr(x, "_discover")), None)     # who takes the depth picture
+        self.outliner = self.real_depth = None                # what draws the outlines (perception/eyes.py; None: the quick stand-in) and a real camera's errors, for the depth pick
         self._script_next: set[str] = set()                   # objects the depth pick has just failed on: the next pick of them goes the old way
         self.held_off, self.held_up = np.zeros(2), 0.0        # where the object's middle lies from the fingertips (plane, at jaw direction last_az), and how far the fingertips are above it
         self.last_depth: dict = {}
@@ -399,13 +400,13 @@ class ClassicalSkills(PlacingMixin, PushMixin):
         from smartarm.perception.outlines import TableColour
         from smartarm.skills.depth_grasp import CheckedPick
         arm, t0 = self.arm, self.world.data.time
-        looker = self._looker or GenericLocator(self.world, use_reference=False, outliner=TableColour())
+        looker = self._looker or GenericLocator(self.world, use_reference=False, outliner=self.outliner or TableColour(), real_depth=self.real_depth)
         if np.abs(arm.get_joint_targets()[:self.n_ik + 1] - self.home[:self.n_ik + 1]).max() > 0.05:
             self.recover({})                                   # the arm must not hide the table
         first: dict = {}
 
-        def look():
-            frame, cands, disc = looker._discover()
+        def look(quick=False):
+            frame, cands, disc = looker._discover(quick) if quick else looker._discover()
             return frame, disc, cands
 
         def locate(_name):
@@ -430,7 +431,7 @@ class ClassicalSkills(PlacingMixin, PushMixin):
         cp = CheckedPick(self, locate, tries=tries, on_table=on_table)
         self.scanner = None                                    # CheckedPick looks for itself
         try:
-            r = cp.pick(name, lambda: look()[:2])
+            r = cp.pick(name, lambda: look(quick=hasattr(looker, "outliner"))[:2])
         finally:
             self._plan_locate, self.scanner = kept
         self.last_depth = dict(r, log=cp.log)

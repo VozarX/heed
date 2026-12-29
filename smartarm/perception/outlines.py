@@ -101,3 +101,23 @@ def join(height_masks: list, colour_masks: list, least_px: int, touch_px: int = 
                 out[k][1].add("rgb")
     out += [[c, {"rgb"}] for c in left if c.sum() >= least_px]
     return [(m, s) for m, s in out]
+
+
+def join_instances(height_masks: list, outlines: list, least_px: int, halo_px: int = 0) -> list[tuple[np.ndarray, set]]:
+    """Like `join`, for outlines that each are one object (a vision model's): they are taken as they are, so things that touch stay apart. What lies on a larger
+    outline is cut out of it. Height that no outline explains is something the model did not see, and stays an object of its own."""
+    order = sorted(outlines, key=lambda m: m.sum())
+    out, smaller = [], np.zeros(order[0].shape, bool) if order else None
+    for m in order:
+        own = m & ~smaller
+        smaller = smaller | m
+        if own.sum() >= 6:
+            tall = any((own & h).any() for h in height_masks)
+            out.append((own, {"depth", "rgb"} if tall else {"rgb"}))
+    if order:
+        known = ndimage.distance_transform_edt(~smaller) <= halo_px
+        for h in height_masks:
+            labels, n = ndimage.label(ndimage.binary_opening(h & ~known, structure=_EIGHT) if (h & known).any() else h, structure=_EIGHT)
+            out += [(labels == k, {"depth"}) for k in range(1, n + 1) if (labels == k).sum() >= least_px]
+        return out
+    return [(h.copy(), {"depth"}) for h in height_masks]
