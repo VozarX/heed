@@ -14,7 +14,7 @@
   <span class="chip" id="chip-sim"><i class="dot"></i><span>simulator</span></span>
   <span class="chip plain" id="chip-cost">$0.0000</span>
   <span class="grow"></span>
-  <button id="stop" class="stop" title="Stops after the skill that is running">STOP</button>
+  <button id="stop" class="stop" title="Stops the arm. On the real robot this never replaces the emergency stop">STOP</button>
 </header>
 
 <main>
@@ -29,7 +29,7 @@
       </div>
     </div>
     <div class="opts">
-      <label><input type="checkbox" id="approve"> approve the plan before running</label>
+      <label><input type="checkbox" id="approve" checked> approve the plan before running</label>
       <label><input type="checkbox" id="autosend" checked> send speech after 2 s</label>
     </div>
   </section>

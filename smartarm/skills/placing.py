@@ -29,10 +29,10 @@ class PlacingMixin:
     def _others(self, name: str) -> list:
         """(centre, radius) of every other object on the table, from what the system currently sees."""
         out = []
-        for other, o in self.world.object_cfg.items():
+        for other in self._names():
             if other == name:
                 continue
-            e = self.plan_locate(other)
+            o, e = self._size(other), self.plan_locate(other)
             if e is not None:
                 out.append((np.asarray(e.position[:2], float), float(o["_extent"])))
         return out
@@ -158,7 +158,7 @@ class PlacingMixin:
 
     def _table_spots(self, name: str | None, near=None, away=None) -> list:
         """Free spots on the bare table, nearest first: with room for the fingers all round where there is any, else just free."""
-        own, others, here = self.world.object_cfg[name]["_extent"] if name else 0.05, self._others(name), self._tip()[:2] if near is None else np.asarray(near, float)[:2]
+        own, others, here = self._size(name)["_extent"] if name else 0.05, self._others(name), self._tip()[:2] if near is None else np.asarray(near, float)[:2]
         roomy, tight = [], []
         for dx in np.arange(-0.40, 0.401, 0.02):
             for dy in np.arange(-0.40, 0.401, 0.02):
@@ -174,7 +174,7 @@ class PlacingMixin:
         """Lower the held object onto the nearest free spot of the table and let go. None when done, else the failed result (it may still be held)."""
         spots = self._table_spots(held.name, near, away)
         err = SkillResult.fail("place_on", args, FailureCode.COLLISION, pre=pre, visual_diff=f"no free spot for {held.name} on the table")
-        z = self.world.object_cfg[held.name]["_rest_z"] + self.drop_gap
+        z = self._size(held.name)["_rest_z"] + self.drop_gap
         for spot in [*spots[:3], *spots[3::25][:5]]:           # the nearest ones, then some farther away in case those cannot be reached
             err = self._release_over(args, "place_on", spot, z, pre, t0)
             if err is None or self.held is None:
@@ -225,7 +225,7 @@ class PlacingMixin:
         """Best row origin: every slot in the arm's reach, then the most clearance from all objects and containers (the row's own objects
         count too: one lying in a slot blocks it until it is moved), then closest to the middle of the table."""
         n = len(objs)
-        own = self.world.object_cfg[name]["_extent"] if name else 0.025
+        own = self._size(name)["_extent"] if name else 0.025
         others = self._others(name)
         if axis == "x":
             origins = [(x, y) for x in (0.17, 0.19, 0.21) for y in np.linspace(-0.12, 0.12, 9)]
@@ -248,7 +248,7 @@ class PlacingMixin:
         if failed:
             return failed
         name = held.name
-        own = self.world.object_cfg[name]["_extent"]
+        own = self._size(name)["_extent"]
         others = self._others(name)
         if "align" in args:
             spot = self.line_spot(args["align"], name)
@@ -264,7 +264,7 @@ class PlacingMixin:
             return SkillResult.fail("place_at", args, FailureCode.ERROR, Status.ABORTED, pre=pre, visual_diff='place_at needs "region" or "align"')
         if not spots:
             return SkillResult.fail("place_at", args, FailureCode.COLLISION, pre=pre, visual_diff=f"no free spot for {name} in {where}")
-        z_release = self.world.object_cfg[name]["_rest_z"] + self.drop_gap
+        z_release = self._size(name)["_rest_z"] + self.drop_gap
         err = None
         for spot in spots[:6]:
             err = self._release_over(args, "place_at", spot, z_release, pre, t0)

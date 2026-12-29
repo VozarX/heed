@@ -48,6 +48,7 @@ class Eyes:
         """client: an LLMClient whose model sees pictures. tracer: `segment(rgb, boxes) -> masks`. sharp: () -> the same view in more pixels, for the model."""
         self.client, self.tracer, self.sharp = client, tracer, sharp
         self.named: list[tuple[str, tuple, np.ndarray]] = []           # what the last look found: (name, box, outline)
+        self.all: list[tuple[str, tuple]] = []                         # every box of the last look, also what lies in a container
         self.log: list[dict] = []                                      # one entry per look: how long, how much
 
     def find(self, rgb: np.ndarray) -> list[tuple[str, tuple]]:
@@ -68,7 +69,7 @@ class Eyes:
         return boxes
 
     def __call__(self, rgb: np.ndarray, height: np.ndarray, ignore: np.ndarray) -> list[np.ndarray]:
-        found = self.find(rgb)
+        found = self.all = self.find(rgb)
         t = time.time()
         masks = [np.asarray(m, bool) for m in self.tracer.segment(rgb, [b for _, b in found])] if found else []
         self.log[-1]["trace_s"] = round(time.time() - t, 2)

@@ -36,7 +36,7 @@ def create_app(runtime: AppRuntime) -> FastAPI:
         if not text:
             return JSONResponse({"ok": False, "error": "empty command"}, status_code=400)
         try:
-            runtime.say(text, source=str(body.get("source", "typed")), approve=bool(body.get("approve", False)))
+            runtime.say(text, source=str(body.get("source", "typed")), approve=bool(body.get("approve", True)))
         except Busy as e:
             return busy(e)
         return {"ok": True}
@@ -57,7 +57,7 @@ def create_app(runtime: AppRuntime) -> FastAPI:
                 else:
                     bus.publish("outcome", reply=f"Okay, I will leave the {str(body.get('label') or body.get('id'))} alone.", answered=True)
             else:
-                runtime.say(str(body.get("text", "")), source="button", approve=bool(body.get("approve", False)))
+                runtime.say(str(body.get("text", "")), source="button", approve=bool(body.get("approve", True)))
         except Busy as e:
             return busy(e)
         return {"ok": True}

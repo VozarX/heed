@@ -11,9 +11,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 
-def _where(xy) -> str:
+def _where(xy, steps=(0.16, 0.30)) -> str:
+    """steps: where "near" and "the middle" end, in metres from the arm's base (the defaults are the SO-101's)."""
     x, y = float(xy[0]), float(xy[1])
-    depth = "near the arm" if x < 0.16 else ("in the middle" if x < 0.30 else "far from the arm")
+    depth = "near the arm" if x < steps[0] else ("in the middle" if x < steps[1] else "far from the arm")
     side = "left" if y > 0.04 else ("right" if y < -0.04 else "centre")
     return f"{depth}, {side}"
 
@@ -33,6 +34,7 @@ class SceneDescription:
     regions: tuple = ()
     fixtures: tuple = ()           # things with an open/closed state (drawer, lid)
     unknown: int = 0               # objects the camera sees but cannot name
+    steps: tuple = (0.16, 0.30)    # see _where
 
     @property
     def objects(self) -> set:
@@ -41,10 +43,10 @@ class SceneDescription:
     def text(self) -> str:
         lines = []
         loose = [t for t in self.things if t.inside is None]
-        lines.append("Objects on the table: " + ("; ".join(f"{t.name} ({_where(t.xy)})" if t.xy is not None else t.name for t in loose) if loose else "none"))
+        lines.append("Objects on the table: " + ("; ".join(f"{t.name} ({_where(t.xy, self.steps)})" if t.xy is not None else t.name for t in loose) if loose else "none"))
         for c in self.containers:
             inside = [t.name for t in self.things if t.inside == c]
-            where = f" ({_where(self.containers[c])})" if self.containers[c] is not None else ""
+            where = f" ({_where(self.containers[c], self.steps)})" if self.containers[c] is not None else ""
             lines.append(f"Container {c}{where}: " + (", ".join(inside) if inside else "empty"))
         if self.regions:
             lines.append("Regions: " + ", ".join(self.regions))

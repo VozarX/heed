@@ -54,7 +54,7 @@ class MakeRoomMixin:
     def _name_at(self, xy, but: str) -> str | None:
         """Which known object stands at xy (nearest within 3 cm)."""
         best = (0.03, None)
-        for n in self.world.object_cfg:
+        for n in self._names():
             if n == but:
                 continue
             e = self.plan_locate(n)
@@ -128,7 +128,7 @@ class MakeRoomMixin:
         if slipped:
             self.recover({})
             return False
-        off = self.keep_off + self.world.object_cfg[name]["_extent"]
+        off = self.keep_off + self._size(name)["_extent"]
         err = self._set_down({"object": name}, held, pre, self.world.data.time, near=est.position[:2], away=(target, off))
         self.recover({})
         now = self.plan_locate(name)
@@ -144,7 +144,7 @@ class MakeRoomMixin:
         others = self._others(name)
         for turn in (0.0, 0.5, -0.5, 1.0, -1.0):
             d = np.array([math.cos(away + turn), math.sin(away + turn)])
-            if self._free_gap(p + 0.05 * d, self.world.object_cfg[name]["_extent"], others) < 0.005:
+            if self._free_gap(p + 0.05 * d, self._size(name)["_extent"], others) < 0.005:
                 continue
             if self.separate({"point": p.tolist(), "direction": d.tolist(), "half_width": min(cand.width, cand.length) / 2, "distance": 0.05}).succeeded:
                 self.recover({})

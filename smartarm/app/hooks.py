@@ -31,11 +31,24 @@ class StopFlag:
 def classify(messages: list) -> str:
     """plan, repair (the previous goal was rejected) or replan (a step failed)."""
     last = messages[-1]["content"] if messages else ""
+    if isinstance(last, list):                 # a picture: HEED is looking for the objects
+        return "look"
     if last.startswith("That goal was rejected"):
         return "repair"
     if "The goal above was tried and these steps failed" in last:
         return "replan"
     return "plan"
+
+
+def shown(messages: list) -> list:
+    """The messages for the page: pictures are left out (a megabyte each, and the live view shows the same)."""
+    out = []
+    for m in messages:
+        c = m.get("content")
+        if isinstance(c, list):
+            c = "\n".join("[picture from the overhead camera]" if p.get("type") == "image_url" else str(p.get("text", "")) for p in c)
+        out.append({**m, "content": c})
+    return out
 
 
 class RecordingClient:
@@ -59,7 +72,7 @@ class RecordingClient:
             reply = self.client.chat(messages, **kw)
         except Exception as e:
             self.ok = False
-            self.bus.publish("llm_call", kind=kind, messages=messages, reply_text="", error=f"{type(e).__name__}: {e}", latency_s=round(time.time() - t0, 2),
+            self.bus.publish("llm_call", kind=kind, messages=shown(messages), reply_text="", error=f"{type(e).__name__}: {e}", latency_s=round(time.time() - t0, 2),
                              tokens=0, cost_usd=0.0)
             self.bus.publish("status", **self.status())
             raise
@@ -67,7 +80,7 @@ class RecordingClient:
         self.calls += 1
         self.total_cost += reply.cost_usd
         self.total_tokens += reply.prompt_tokens + reply.completion_tokens
-        self.bus.publish("llm_call", kind=kind, messages=messages, reply_text=reply.text, model=reply.model,
+        self.bus.publish("llm_call", kind=kind, messages=shown(messages), reply_text=reply.text, model=reply.model,
                          tokens=reply.prompt_tokens + reply.completion_tokens, prompt_tokens=reply.prompt_tokens,
                          completion_tokens=reply.completion_tokens, latency_s=round(reply.seconds or time.time() - t0, 2),
                          cost_usd=round(reply.cost_usd, 6), total_cost_usd=round(self.total_cost, 6))

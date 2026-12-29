@@ -60,6 +60,9 @@ function handle(ev) {
     case "relation": setRel(ev.key, ev.state); break;
     case "skill": logSkill(ev); break;
     case "replan": logReplan(ev); break;
+    case "look": note("👁", "looked: " + (ev.names.length ? ev.names.map((n) => n.replaceAll("_", " ")).join(", ") : "nothing on the table") + (ev.find_s ? "  (" + (ev.find_s + ev.trace_s).toFixed(1) + " s)" : "")); break;
+    case "grip": note("✊", "grip " + ev.attempt + " on " + ev.object.replaceAll("_", " ") + ": " + ev.width_mm + " mm wide"); break;
+    case "grip_check": ev.tries.forEach((t, i) => note(t.held ? "✓" : "✗", "try " + (i + 1) + ": " + (t.held ? "holding it, fingers " + t.gap_mm + " mm apart" : t.gap_mm < 1.2 ? "the fingers closed on nothing" : "not holding it"))); break;
     case "llm_call": addCall(ev); break;
     case "question": addQuestion(ev); break;
     case "transcript": onTranscript(ev); break;
@@ -103,6 +106,10 @@ function logSkill(ev) {
   head.appendChild(el("span", ok ? "ok" : "bad", ok ? "✓" : "✗")); head.appendChild(el("span", "", label));
   head.appendChild(el("span", "muted", (ok ? "" : res.failure_code + " · ") + (res.visual_diff || "") + (res.duration ? " · " + res.duration + " s" : "")));
   r.row.querySelector(".detail").textContent = JSON.stringify(res, null, 1);
+}
+function note(icon, text) {
+  const row = el("div", "logrow note"), head = el("div", "head"); head.appendChild(el("span", "muted", icon)); head.appendChild(el("span", "muted", text));
+  row.appendChild(head); $("log").appendChild(row); $("log").scrollTop = $("log").scrollHeight;
 }
 function logReplan(ev) {
   const row = el("div", "logrow replan");

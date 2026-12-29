@@ -112,6 +112,17 @@ class ClassicalSkills(PlacingMixin, PushMixin, MakeRoomMixin):
         finally:
             self.kin.roll, self.plan_failure, self.last_az = roll, fail, az
 
+    # ---- what is known about the objects: from the simulator's list, or (things set) only from what the camera has seen ----
+    things = None                # perception/things.py Sight
+    on_grasp = None              # on_grasp(name, grasp, try number): called when the depth pick has chosen a grip, for a display
+
+    def _names(self):
+        return list(self.world.object_cfg) if self.things is None else self.things.names()
+
+    def _size(self, name: str) -> dict:
+        """{"_extent": radius of its footprint, "_rest_z": height of its middle when it lies on the table} (m)."""
+        return self.world.object_cfg[name] if self.things is None else self.things.size(name)
+
     def plan_locate(self, name: str):
         """Target pose for planning: perception if one was given, else the same source as `locate`."""
         return (self._plan_locate or self.locate)(name)
@@ -225,6 +236,8 @@ class ClassicalSkills(PlacingMixin, PushMixin, MakeRoomMixin):
     def _pads_hit(self, q4, roll, grip_q: float, exclude: str) -> str:
         """What the gripper pads would touch at this arm pose (scene as it is now), ignoring the object
         `exclude`, the table and the floor; '' if nothing. Runs on a scratch copy of the simulation state."""
+        if self.things is not None:                          # no simulator to ask: the depth grasp finder has checked the neighbours in the picture
+            return ""
         m, d = self.world.model, self._scratch
         d.qpos[:] = self.world.data.qpos
         d.qvel[:] = 0
@@ -700,8 +713,8 @@ class ClassicalSkills(PlacingMixin, PushMixin, MakeRoomMixin):
         a grid of spots ranked by the gap to the nearest object inside (ground-truth poses now; 1.8 replaces them by what was placed)."""
         c = self.world.containers[container]
         centre = np.asarray(c["center"], float)
-        own = self.world.object_cfg[name]["_extent"]
-        inside = [(p.position[:2], self.world.object_cfg[o]["_extent"]) for o, p in self.world.object_poses().items()
+        own = self._size(name)["_extent"]
+        inside = [] if self.things is not None else [(p.position[:2], self.world.object_cfg[o]["_extent"]) for o, p in self.world.object_poses().items()
                   if o != name and self.world.is_in_container(o, container)]
 
         def gap(xy):

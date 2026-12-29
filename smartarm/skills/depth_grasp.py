@@ -454,6 +454,8 @@ class CheckedPick:
                 why = why or ("UNREACHABLE" if self.finder.grasps else "BLOCKED" if self.crowded(mask, frame, disc) else "NO_GRASP")
                 break
             before = self._heights(frame, disc)
+            if getattr(sk, "on_grasp", None):
+                sk.on_grasp(name, self.finder.chosen, k + 1)
             real, sk._plan_locate = sk._plan_locate, lambda _n, e=est: e
             try:
                 sk._pick_as_box({"object": name})

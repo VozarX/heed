@@ -206,3 +206,17 @@ class PerceptionState:
     def holds(self, relation) -> tuple[bool, float]:
         from ..core.relations import check_camera
         return check_camera(relation, self.model)
+
+    def where(self, name: str) -> str:
+        _, table, contents = self.model.snapshot()
+        if any(c.label == name for c in table):
+            return "on the table"
+        return next((f"in the {k}" for k, cs in contents.items() if any(c.label == name for c in cs) or self.model.placed.get(name, ("",))[0] == k), "not seen")
+
+    def snapshot(self) -> dict:
+        """name -> (where, position) of what lies on the table, for the check on what a step did to the other things (core/watch.py). Only where looking
+        never moves the arm (`free_look`): elsewhere a look after a pick would send it home with open fingers."""
+        if not getattr(self.model, "free_look", False):
+            return {}
+        _, table, _ = self.model.snapshot()
+        return {c.label: ("on the table", (*(float(v) for v in c.centroid[:2]), 0.0)) for c in table if c.label and c.label != "unknown"}

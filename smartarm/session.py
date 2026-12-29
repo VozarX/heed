@@ -44,9 +44,11 @@ class Outcome:
 
 class Session:
     def __init__(self, client_or_planner, executive, scene_fn, truth_fn=None, now=lambda: 0.0, repairs: int = 2, on_say=None,
-                 positions_fn=None, order: str = "strategy", after_stop=None):
+                 positions_fn=None, order: str = "strategy", after_stop=None, guard=None, fresh=None):
         """executive: an Executive wired to its skills and state. scene_fn(): a SceneDescription of the table now. truth_fn(goal): {relation key: bool} from
-        the simulator, for evaluation only. now(): simulated time in seconds. after_stop(): called after a Stop (send the arm home)."""
+        the simulator, for evaluation only. now(): simulated time in seconds. after_stop(): called after a Stop (send the arm home).
+        guard(goal, sentence) -> '' or why not (core/guard.py): asked for every goal, also after a replan. fresh(): called before every plan (look at the table again)."""
+        self.guard, self.fresh = guard, fresh
         self.planner = client_or_planner if isinstance(client_or_planner, Planner) else Planner(client_or_planner, repairs=repairs)
         self.ex, self.scene_fn, self.truth_fn, self.now = executive, scene_fn, truth_fn, now
         self.positions_fn, self.order = positions_fn, order      # 2.8: which ready relation first (needs positions); order="naive" keeps the planner's order
@@ -62,6 +64,8 @@ class Session:
     # ---- the two halves -----------------------------------------------------------------------------------------------
     def plan(self, sentence: str):
         """Ask the model. Returns (plan, outcome). `plan.goal is None` means there is nothing to run: outcome.reply is its question or its excuse."""
+        if self.fresh is not None:
+            self.fresh()
         scene = self.scene_fn()
         plan = self.planner.plan(sentence, scene, history=self.history)
         out = Outcome(sentence, plan.say, cost_usd=plan.cost_usd, tokens=plan.prompt_tokens + plan.completion_tokens, seconds=plan.seconds)
@@ -70,6 +74,9 @@ class Session:
         if plan.goal is None:       # a question for the person, or the model gave up after its repairs
             out.question = bool(plan.say) and not plan.problems
             out.reply = plan.say or "Sorry, I could not turn that into something I can do."
+            self.log.append(out)
+        elif self.guard is not None and (why := self.guard(plan.goal, sentence)):
+            plan.goal, out.reply = None, why
             self.log.append(out)
         return plan, out
 
@@ -105,7 +112,7 @@ class Session:
         dossier = getattr(self.ex, "dossier", None)
         rp = LLMReplanner(self.planner, sentence, self.scene_fn, history=list(self.history[:-2]),
                           dossier_fn=dossier.to_text if dossier is not None else None)
-        self.ex.replanner = rp
+        self.ex.replanner = rp if self.guard is None else self._guarded(rp, sentence)
         t0 = self.now()
         try:
             rep = self.ex.run(goal)
@@ -127,6 +134,16 @@ class Session:
         out.reply = self._reply(rep, rp)
         self.log.append(out)
         return out
+
+    def _guarded(self, rp, sentence: str):
+        def replan(goal, failures):
+            new = rp(goal, failures)
+            why = self.guard(new, sentence) if new is not None else ""
+            if why:
+                rp.said.append(why)
+                return None
+            return new
+        return replan
 
     @staticmethod
     def _reply(rep, rp) -> str:

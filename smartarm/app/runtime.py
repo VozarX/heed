@@ -38,6 +38,8 @@ class Stack:
     leftovers_fn: object = None        # () -> [{"id", "label", "destination"}]: objects the naming policy left alone
     containers: tuple = ()
     info: dict = field(default_factory=dict)      # shown in the status bar: {"seed": ..., "objects": ...}
+    eyes: object = None                # perception/eyes.py Eyes: its looks are model calls too, and are counted with the others
+    attach: object = None              # (publish) -> None: called once, so that the stack can tell the page what it sees and how it grips
 
 
 def goal_view(goal) -> dict:
@@ -98,6 +100,10 @@ class AppRuntime:
             s = self.stack
             self.client = RecordingClient(s.session.planner.client, self.bus)
             s.session.planner.client = self.client
+            if s.eyes is not None:
+                s.eyes.client = self.client
+            if s.attach is not None:
+                s.attach(self.bus.publish)
             ex = s.session.ex
             ex.skills = wrap_skills(ex.skills, self.bus, self.stop, after_step=None)
             ex.on_event = self._on_exec_event
