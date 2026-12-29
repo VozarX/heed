@@ -26,10 +26,13 @@ class Jaws:
     finger: float = 0.014              # thickness of a finger, outwards
     pad: float = 0.022                 # width of the pads, across the closing direction
     pad_height: float = 0.030          # the part is held over at most this much height
-    knuckle_up: float = 0.045          # above this height over the pads' lower edge the fingers bulge out ...
-    knuckle_out: float = 0.040         # ... by this much
-    palm_up: float = 0.085             # nothing under the hand may stand higher than this over the pads' lower edge
-    palm_half: tuple = (0.075, 0.040)  # half size of the hand, along and across the closing direction
+    # the hand above the pads, measured on the 2F-85 model (Dec 29): from this height over the pads' lower edge, the linkage reaches this far out from the open
+    # pads, at least this far from the middle of the grip, and is this wide to each side (m)
+    links: tuple = ((0.010, 0.019, 0.0, 0.011), (0.020, 0.022, 0.0, 0.011), (0.030, 0.026, 0.0, 0.013), (0.040, 0.033, 0.041, 0.016), (0.050, 0.034, 0.050, 0.017),
+                    (0.060, 0.034, 0.060, 0.018), (0.070, 0.034, 0.066, 0.020), (0.080, 0.034, 0.070, 0.022), (0.090, 0.034, 0.070, 0.026))
+    palm_up: float = 0.098             # nothing under the hand may stand higher than this over the pads' lower edge
+    palm_half: tuple = (0.070, 0.038)  # half size of the hand, along and across the closing direction
+    miss: float = 0.004                # keep the linkage and the palm this far from the neighbours: arm and camera are a little off
     # how far the pads' lower edge hangs below the pinch point, against the gap between the pads (mm): the fingertips swing down as they close
     gap_mm: tuple = (0, 7, 16, 26, 35, 44, 53, 61, 70, 78, 85)
     hang_mm: tuple = (17.7, 17.9, 17.8, 17.4, 16.6, 15.4, 13.9, 12.0, 9.8, 7.3, 4.6)
@@ -69,6 +72,20 @@ class HeightMap:
         dist, (a, b) = ndimage.distance_transform_edt(H < 0, return_indices=True)
         self.H, self.T = np.where(dist <= 2.5, H[a, b], 0.0), T[a, b] & (dist <= 2.5)
         self.seen = dist <= 2.5
+
+
+def hand_hits(g: Grasp, points: np.ndarray, height: np.ndarray, jaws: Jaws) -> bool:
+    """Would the open hand, coming straight down for this grasp, touch any of these points (N, 3) with these heights over the table?"""
+    d = points[:, :2] - np.array([g.x, g.y])
+    u = np.array([math.cos(g.az), math.sin(g.az)])
+    along, across, h = np.abs(d @ u), np.abs(d @ np.array([-u[1], u[0]])), np.nan_to_num(height)
+    pad = min(jaws.opening, g.width + g.spare) / 2                   # inner face of the open pads
+    m = jaws.miss
+    hit = (along > pad - m) & (along < pad + jaws.finger + m) & (across < jaws.pad / 2 + m) & (h > max(g.low - 0.002, 0.004))
+    for up, out_by, least, half in jaws.links:
+        hit |= (along > pad - m) & (along < max(pad + out_by, least) + m) & (across < half + m) & (h > g.low + up)
+    hit |= (along < jaws.palm_half[0] + m) & (across < jaws.palm_half[1] + m) & (h > g.low + jaws.palm_up)
+    return int(hit.sum()) >= 2
 
 
 def _disc(r: int) -> np.ndarray:
@@ -159,6 +176,7 @@ def find_grasps(hm: HeightMap, jaws: Jaws = Jaws(), directions: int = 12, count:
     px = lambda m: max(1, int(round(m / cell)))  # noqa: E731
     pad = px(jaws.pad) | 1
     out: list[Grasp] = []
+    tallest = float(H0.max())
     for az in np.arange(directions) * math.pi / directions:
         u, v = np.array([math.cos(az), math.sin(az)]), np.array([-math.sin(az), math.cos(az)])
         # turned map: columns run along the closing direction, rows across it
@@ -169,6 +187,7 @@ def find_grasps(hm: HeightMap, jaws: Jaws = Jaws(), directions: int = 12, count:
         S = ndimage.map_coordinates(hm.seen.astype(np.uint8), [I, J], order=0, mode="constant", cval=1).astype(bool)
         wide = ndimage.maximum_filter1d(A, pad, axis=0)                 # highest thing over the pad's width: what a finger would hit
         hidden = ndimage.maximum_filter1d((~S).astype(np.uint8), pad, axis=0)
+        broad: dict = {}
         palm = ndimage.maximum_filter(A, size=(2 * px(jaws.palm_half[1]) + 1, 2 * px(jaws.palm_half[0]) + 1))
         for low in _levels(top):
             body = wide > low + 0.002
@@ -204,14 +223,23 @@ def find_grasps(hm: HeightMap, jaws: Jaws = Jaws(), directions: int = 12, count:
                 il, ir = np.clip(a[:, None] - 1 - zone, 0, n - 1), np.clip(b[:, None] + 1 + zone, 0, n - 1)
                 share = lambda M, at: np.where(use, M[r[:, None], at], 0).sum(1) / use.sum(1)  # noqa: B023, E731
                 free = np.maximum(np.where(use, wide[r[:, None], il], 0.0).max(1), np.where(use, wide[r[:, None], ir], 0.0).max(1)) <= floor
+                for up, out_by, least, half in jaws.links:           # and room for the linkage above the pads, which is wider than they are
+                    if tallest <= low + up:
+                        break
+                    if up not in broad:
+                        broad[up] = ndimage.maximum_filter1d(A, 2 * px(half + jaws.miss) + 1, axis=0)
+                    near = np.maximum(stand, 0.0)                    # from the part's edge: the open pad ...
+                    far = np.maximum(stand + out_by, least - w / 2) + jaws.miss      # ... to the end of the linkage
+                    j0, j1 = np.round(near / cell).astype(int), np.ceil(far / cell).astype(int)
+                    z2 = np.arange(0, j1.max())[None]
+                    on = (z2 >= j0[:, None]) & (z2 < j1[:, None])
+                    zl, zr = np.clip(a[:, None] - 1 - z2, 0, n - 1), np.clip(b[:, None] + 1 + z2, 0, n - 1)
+                    free &= np.maximum(np.where(on, broad[up][r[:, None], zl], 0).max(1), np.where(on, broad[up][r[:, None], zr], 0).max(1)) <= low + up
                 new = free & ~ok
                 in_l, in_r = share(T, il), share(T, ir)
                 blind[new], spare[new] = (share(hidden, il) + share(hidden, ir))[new], extra
                 within[new], both_in[new] = np.maximum(in_l, in_r)[new], np.minimum(in_l, in_r)[new]
                 ok |= new
-            kn = np.arange(0, px(jaws.knuckle_out))[None]
-            kl, kr = np.clip(a[:, None] - kn, 0, n - 1), np.clip(b[:, None] + kn, 0, n - 1)
-            ok &= np.maximum(wide[r[:, None], kl].max(1), wide[r[:, None], kr].max(1)) <= low + jaws.knuckle_up
             mid = ((a + b) / 2).round().astype(int)
             ok &= palm[r, mid] <= low + jaws.palm_up
             r, a, b, w, mid, blind, within, both_in, spare = (q[ok] for q in (r, a, b, w, mid, blind, within, both_in, spare))
@@ -303,12 +331,15 @@ class DepthGraspFinder:
         self.grasps: list[Grasp] = []
         self.last_frame, self.last_candidates = None, []
 
-    def grasps_on(self, mask: np.ndarray, frame, disc) -> list[Grasp]:
+    def grasps_on(self, mask: np.ndarray, frame, disc, without=()) -> list[Grasp]:
+        """without: outlines of neighbours to leave out, as if they were not there."""
         from smartarm.perception.discovery import world_points
         P, height = getattr(disc, "points", None), getattr(disc, "height", None)
         if P is None:
             P = world_points(frame, disc.cam_pos, disc.cam_rot)
             height = P @ disc.plane[0] + disc.plane[1]
+        for m in without:
+            height = np.where(m & ~mask, 0.0, height)
         xy = P[mask][:, :2]
         lo, hi = xy.min(0), xy.max(0)
         hm = HeightMap(P, np.nan_to_num(height), mask, (lo + hi) / 2, float(np.linalg.norm(hi - lo) / 2 + 0.06))
@@ -364,6 +395,23 @@ class CheckedPick:
         n, d = disc.plane
         return np.nan_to_num(world_points(frame, disc.cam_pos, disc.cam_rot) @ n + d)
 
+    @staticmethod
+    def tallest(mask: np.ndarray, disc, within: float = 0.25) -> float:
+        """Height of the tallest other thing near the target (0 when nothing is known about the others)."""
+        found = getattr(disc, "found", None)
+        if not found or getattr(disc, "points", None) is None:
+            return 0.0
+        middle = np.nanmedian(disc.points[mask][:, :2], axis=0)
+        tops = [c.top_z for c in found if (c.mask & mask).sum() < 0.5 * min(c.mask.sum(), mask.sum()) and np.linalg.norm(c.centroid[:2] - middle) < within]
+        return max(tops, default=0.0)
+
+    cramped = 0.2              # a grip that scores less is not used while making room could give a good one
+
+    def crowded(self, mask: np.ndarray, frame, disc, better: float = 0.0) -> bool:
+        """Would there be a grip (that scores `better`) if the neighbours were gone?"""
+        others = [c.mask for c in getattr(disc, "found", None) or [] if (c.mask & mask).sum() < 0.5 * min(c.mask.sum(), mask.sum())]
+        return bool(others) and any(g.score > better for g in self.finder.grasps_on(mask, frame, disc, without=others)[:3])
+
     def still_there(self, before: np.ndarray, mask: np.ndarray, after: np.ndarray) -> float:
         """Share of the old outline that is as high as before (within 8 mm, or half the height of something low)."""
         h = before[mask]
@@ -390,17 +438,27 @@ class CheckedPick:
                 break
             mask, frame, disc = seen
             here = np.argwhere(mask).mean(0)
+            usual = sk.hover
+            sk.over_all = self.tallest(mask, disc, within=1.0) + 0.025
+            sk.hover = max(usual, self.tallest(mask, disc) + 0.025)       # come and go above the neighbours, with the object hanging below the fingers
             if tried and np.linalg.norm(here - tried[-1][0]) > 4:       # it was pushed: the old spots mean nothing any more
                 tried = []
             est = self.finder.best(name, mask, frame, disc, avoid=[g for _, g in tried])
+            if est is None and self.finder.grasps and sk.hover > usual:
+                sk.hover = usual
+                est = self.finder.best(name, mask, frame, disc, avoid=[g for _, g in tried])
+            if est is not None and not tried and not getattr(sk, "cramped_ok", False) and self.finder.chosen.score < self.cramped and self.crowded(mask, frame, disc, better=self.cramped + 0.4):
+                est, self.finder.grasps, why = None, [], "BLOCKED"        # only a bad grip is left, and the neighbours are the reason
             if est is None:
-                why = why or ("UNREACHABLE" if self.finder.grasps else "NO_GRASP")
+                sk.hover = usual
+                why = why or ("UNREACHABLE" if self.finder.grasps else "BLOCKED" if self.crowded(mask, frame, disc) else "NO_GRASP")
                 break
             before = self._heights(frame, disc)
             real, sk._plan_locate = sk._plan_locate, lambda _n, e=est: e
             try:
                 sk._pick_as_box({"object": name})
             finally:
+                sk.hover = usual
                 sk._plan_locate = real                             # or the next try looks where the object was, and takes the neighbour that moved there
             at_lift = self._gap()
             with sk._carry_speed(min(0.5, getattr(sk, "_held_scale", 1.0))):

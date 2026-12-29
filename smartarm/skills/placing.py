@@ -21,6 +21,7 @@ class PlacingMixin:
     line_spacing = 0.055      # centre-to-centre spacing of an aligned row (m)
     line_origin = {"x": (0.17, 0.0), "y": (0.25, -0.12)}   # first spot of a row along x / along y (table coordinates)
     hand_offset = np.zeros(2)  # set by _held_ready
+    over_all = 0.0            # how far to lift something so that it passes over everything else on the table (m); set by the depth pick, from its last picture
     grip_z = None             # height of the fingertips when they last closed on something (m)
     push_hold = 0.012         # how far past the goal edge a pushed object may stop (m)
 
@@ -70,10 +71,12 @@ class PlacingMixin:
         xy = np.asarray(xy, float)
         tip_xy = xy - self.hand_offset
         z_release += self.held_up                              # callers count from the object's middle; the fingertips may hold it higher or lower
-        z_hover = z_release + 0.05
         self.last_tilt = 0.0
         self.kin.roll = float(arm.get_joint_targets()[self.n_ik])
-        sol = self.kin.solve_top_down(np.array([*tip_xy, z_hover]))
+        for z_hover in sorted({z_release + 0.05, z_release + max(0.05, self.over_all)}, reverse=True):      # above everything that stands on the table, if the arm gets that high there
+            sol = self.kin.solve_top_down(np.array([*tip_xy, z_hover]))
+            if sol is not None and sol[1] <= self.max_tilt:
+                break
         if self.last_az is not None and sol is not None:
             # turn the wrist so the jaws point the way they did at the grasp: the object sits against the fixed pad, so its offset
             # from the fingertips (hand_offset) only holds in that orientation
@@ -153,21 +156,23 @@ class PlacingMixin:
             if self._release_over(args, "recover", spot, self.grip_z + 0.003, {}, t0) is None:
                 break
 
-    def _table_spots(self, name: str | None) -> list:
+    def _table_spots(self, name: str | None, near=None, away=None) -> list:
         """Free spots on the bare table, nearest first: with room for the fingers all round where there is any, else just free."""
-        own, others, here = self.world.object_cfg[name]["_extent"] if name else 0.05, self._others(name), self._tip()[:2]
+        own, others, here = self.world.object_cfg[name]["_extent"] if name else 0.05, self._others(name), self._tip()[:2] if near is None else np.asarray(near, float)[:2]
         roomy, tight = [], []
         for dx in np.arange(-0.40, 0.401, 0.02):
             for dy in np.arange(-0.40, 0.401, 0.02):
                 xy = here + np.array([dx, dy])
+                if away is not None and np.linalg.norm(xy - away[0]) < away[1]:
+                    continue
                 gap = self._free_gap(xy, own, others)
                 if gap >= self.spot_margin:
                     (roomy if gap >= self.finger_room else tight).append((float(np.hypot(dx, dy)), tuple(xy)))
         return [np.array(xy) for _, xy in sorted(roomy) + sorted(tight)]
 
-    def _set_down(self, args: dict, held, pre: dict, t0: float):
+    def _set_down(self, args: dict, held, pre: dict, t0: float, near=None, away=None):
         """Lower the held object onto the nearest free spot of the table and let go. None when done, else the failed result (it may still be held)."""
-        spots = self._table_spots(held.name)
+        spots = self._table_spots(held.name, near, away)
         err = SkillResult.fail("place_on", args, FailureCode.COLLISION, pre=pre, visual_diff=f"no free spot for {held.name} on the table")
         z = self.world.object_cfg[held.name]["_rest_z"] + self.drop_gap
         for spot in [*spots[:3], *spots[3::25][:5]]:           # the nearest ones, then some farther away in case those cannot be reached

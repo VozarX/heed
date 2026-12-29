@@ -144,14 +144,14 @@ def test_a_second_try_looks_at_the_table_again_and_a_neighbour_in_the_fingers_is
     """Dec 28: after a missed grasp the next try used the old position, took the candle that had rolled there and called it the matchbox."""
     from types import SimpleNamespace as NS
     now = {"matchbox": 0.0}
-    sk = NS(home=np.zeros(8), n_ik=6, arm=NS(move_to_joints=lambda q: None, wait=lambda s: None), _full=lambda *a: None, _plan_locate=None, held=None,
+    sk = NS(home=np.zeros(8), n_ik=6, arm=NS(move_to_joints=lambda q: None, wait=lambda s: None), _full=lambda *a: None, _plan_locate=None, held=None, hover=0.07,
             _carry_speed=lambda s: __import__("contextlib").nullcontext(), recover=lambda a: None)
     where = lambda: sk._plan_locate("matchbox") if sk._plan_locate else now["matchbox"]  # noqa: E731
     asked = []
 
     def locate(_n):
         asked.append(where())
-        return np.ones((2, 2), bool), None, None
+        return np.ones((2, 2), bool), None, NS()
 
     def pick(args):
         now["matchbox"] += 0.05                              # it slips away; the fingers close on something else

@@ -11,13 +11,14 @@ import mujoco
 import numpy as np
 
 from smartarm.core import FailureCode, SkillResult, Status
+from smartarm.skills.make_room import MakeRoomMixin
 from smartarm.skills.placing import PlacingMixin
 from smartarm.skills.push import PushMixin
 from smartarm.kinematics import ArmKinematics
 from smartarm.skills.ground_truth import GroundTruthLocator, ObjectEstimate
 
 
-class ClassicalSkills(PlacingMixin, PushMixin):
+class ClassicalSkills(PlacingMixin, PushMixin, MakeRoomMixin):
     # True: when something lies at the bin's centre, release over the emptiest spot instead. Off by default: it helped the large novel objects a
     # little (placed 22 -> 24 of 28) but broke hero-task episodes (seed 404: the third block missed the bin 3 times; the old centre drop, onto
     # the blocks already there, always worked). The bin is simply small for a mug or a can; see docs/perception_v2_plan.md.
@@ -393,14 +394,28 @@ class ClassicalSkills(PlacingMixin, PushMixin):
                     return r
         return self._pick_as_box(args)
 
+    def _eyes(self):
+        """What takes the depth picture and finds the outlines in it."""
+        from smartarm.perception import GenericLocator
+        from smartarm.perception.outlines import TableColour
+        return self._looker or GenericLocator(self.world, use_reference=False, outliner=self.outliner or TableColour(), real_depth=self.real_depth)
+
+    def _look_at(self, name: str):
+        """(outline, frame, disc) of an object now, arm at home; None when it is not seen on the table."""
+        est = self.plan_locate(name)
+        if est is None or self._floor_under(est.position[:2]) > 0:
+            return None
+        frame, cands, disc = self._eyes()._discover()
+        near = [(float(np.linalg.norm(c.points[:, :2] - est.position[:2], axis=1).min()), i) for i, c in enumerate(cands)]
+        d, i = min(near, default=(1.0, 0))
+        return None if d > 0.02 else (cands[i].mask, frame, disc)
+
     def _pick_by_depth(self, name: str, args: dict, tries: int = 3) -> SkillResult | None:
         """Pick with the depth grasp finder and the grip check. None: it has nothing to offer here (the object lies in a container, or the depth picture shows
         nothing to grasp), so the old way is tried."""
-        from smartarm.perception import GenericLocator
-        from smartarm.perception.outlines import TableColour
         from smartarm.skills.depth_grasp import CheckedPick
         arm, t0 = self.arm, self.world.data.time
-        looker = self._looker or GenericLocator(self.world, use_reference=False, outliner=self.outliner or TableColour(), real_depth=self.real_depth)
+        looker = self._eyes()
         if np.abs(arm.get_joint_targets()[:self.n_ik + 1] - self.home[:self.n_ik + 1]).max() > 0.05:
             self.recover({})                                   # the arm must not hide the table
         first: dict = {}
@@ -435,6 +450,9 @@ class ClassicalSkills(PlacingMixin, PushMixin):
         finally:
             self._plan_locate, self.scanner = kept
         self.last_depth = dict(r, log=cp.log)
+        if not cp.log and r["why"] == "BLOCKED":              # nothing has been touched yet: the caller can make room first
+            return SkillResult.fail("pick", args, FailureCode.COLLISION, visual_diff=f"its neighbours leave no room for the fingers around {name}", pre={f"visible({name})": (True, 1.0)},
+                                    duration=self.world.data.time - t0)
         if not cp.log:
             return None
         est, common = first["est"], dict(pre={f"visible({name})": (True, 1.0)}, pose_before=list(first["est"].position), duration=self.world.data.time - t0)
@@ -836,7 +854,7 @@ class ClassicalSkills(PlacingMixin, PushMixin):
 
     def as_dict(self) -> dict:
         d = {"pick": self.pick, "place": self.place, "recover": self.recover, "nudge": self.nudge,
-             "place_on": self.place_on, "place_at": self.place_at, "push_to": self.push_to}
+             "place_on": self.place_on, "place_at": self.place_at, "push_to": self.push_to, "make_room": self.make_room}
         if hasattr(self, "separate"):
             d["separate"] = self.separate
         return d

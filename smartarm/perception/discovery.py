@@ -183,6 +183,7 @@ class TableDiscovery:
             cands = self.refiner(frame, cands, self, P, height)
         for i, c in enumerate(cands):
             c.id = f"c{i}"
+        self.found = cands
         return cands
 
     def _candidate(self, m: np.ndarray, P: np.ndarray, sources: set) -> Candidate:

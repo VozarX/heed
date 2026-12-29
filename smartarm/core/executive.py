@@ -31,6 +31,7 @@ class Report:
     unmet: list = field(default_factory=list)
     replans: int = 0
     success: bool = False
+    moved: list = field(default_factory=list)     # objects HEED moved aside on purpose, to reach another one
     disturbed: dict = field(default_factory=dict) # object -> what happened to it that no step was meant to do, unless it was put right later
 
     def failures(self) -> list:
@@ -38,7 +39,8 @@ class Report:
 
     def summary(self) -> str:
         head = "done" if self.success else f"{len(self.unmet)} unmet: " + ", ".join(r.key() for r in self.unmet)
-        side = "; also: " + ", ".join(self.disturbed.values()) if self.disturbed else ""
+        side = f"; moved aside: {', '.join(self.moved)}" if self.moved else ""
+        side += "; also: " + ", ".join(self.disturbed.values()) if self.disturbed else ""
         return f"{head}; {len(self.skipped)} already true, {len(self.failures())} failed steps, {self.replans} replans{side}"
 
 
@@ -68,7 +70,7 @@ class Executive:
         # failure code -> skill that may fix the cause; it gets the failed step's args. If it succeeds the
         # step is tried again even when its failure code is not retryable on its own. Add skills here as
         # the library grows (re-detect, re-grasp, ...); missing skills are simply skipped.
-        self.recoveries = dict(recoveries) if recoveries is not None else {FailureCode.COLLISION: "nudge"}
+        self.recoveries = dict(recoveries) if recoveries is not None else {FailureCode.COLLISION: ("make_room", "nudge")}
 
     def _emit(self, kind: str, **fields) -> None:
         if self.on_event is not None:
@@ -97,11 +99,11 @@ class Executive:
         except Exception:       # no picture, no comparison: never a reason to stop
             return {}
 
-    def _side_effect(self, before: dict, relation: Relation, name: str, args: dict, report: Report) -> SkillResult | None:
+    def _side_effect(self, before: dict, relation: Relation, name: str, args: dict, report: Report, also=()) -> SkillResult | None:
         """What the last skill call did to objects it was not about. A failed result when the planner should hear of it."""
         if not before:
             return None
-        mine = {relation.obj, *relation.objs, args.get("object")}
+        mine = {relation.obj, *relation.objs, args.get("object"), *also}
         changes = compare(before, self._snapshot(), mine)
         if not changes:
             return None
@@ -166,13 +168,25 @@ class Executive:
                 report.results.append(self._call("recover", {}))
             if failed is side:
                 break
-            fix = self.recoveries.get(failed.failure_code)
-            if fix in self.skills and attempt < self.max_attempts and "object" in failed.args:   # nudge and friends act on one object
-                fixed = self._call(fix, dict(failed.args))
+            fixes = self.recoveries.get(failed.failure_code) or ()
+            fixed = None
+            for fix in (fixes,) if isinstance(fixes, str) else fixes:
+                if fix not in self.skills or attempt >= self.max_attempts or "object" not in failed.args:   # nudge and friends act on one object
+                    continue
+                before = self._snapshot()
+                fixed = self._call(fix, {"object": failed.args["object"]})
                 fixed.attempts = attempt
                 report.results.append(fixed)
+                aside = [k[len("moved_aside("):-1] for k in fixed.post if k.startswith("moved_aside(")]
+                report.moved += [n for n in aside if n not in report.moved]
+                side = self._side_effect(before, relation, fix, {"object": failed.args["object"]}, report, also=aside)
+                if side is not None:
+                    report.results.append(side)
+                    self._ask.append(side)
                 if fixed.succeeded:
-                    continue
+                    break
+            if fixed is not None and fixed.succeeded:
+                continue
             if not failed.retryable:
                 break
         return False, failures

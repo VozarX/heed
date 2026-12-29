@@ -214,7 +214,85 @@ def checked(arm, target: str, outliner=None) -> dict:
     return dict(said=r["said"], code=r["why"], note="", outline_iou=round(best[0], 2), tries=r["tries"], log=cp.log, let_go_though_held=sum(seen))
 
 
-METHODS = {"eyes": eyes, "outlines": outlines, "checked": checked, "truth": scripted_truth, "camera": scripted_camera, "depth": depth_grasp}
+def heed(arm, target: str, room: bool = True) -> dict:
+    """What HEED does when told "pick it up": its own pick, and when that says the neighbours leave no room, make_room and pick again (twice at most)."""
+    from smartarm.perception.outlines import TableColour
+    from smartarm.sim.realsense import RealDepth
+    from smartarm.sim.shapes import ShapeTruth
+    from smartarm.skills import ClassicalSkills
+    w = arm.world
+    sk = ClassicalSkills(arm, locate=ShapeTruth(w), depth_pick=True)
+    sk.outliner = TableColour()
+    if REAL[0]:
+        sk.real_depth = RealDepth(sum(map(ord, target)) + int(1000 * abs(w.object_poses()[target].position[0])))
+    if not room:
+        sk.cramped_ok = True
+    steps, moved = [], []
+    for _ in range(3):
+        r = sk.pick({"object": target})
+        steps.append("pick" if r.succeeded else f"pick {r.failure_code.value}")
+        if r.succeeded or r.failure_code.value != "COLLISION" or not room:
+            break
+        m = sk.make_room({"object": target})
+        moved += [k[12:-1] for k in m.post if k.startswith("moved_aside(")]
+        steps.append("make_room" if m.succeeded else "make_room failed: " + m.visual_diff[:120])
+        if not m.succeeded:
+            break
+    return dict(said=bool(r.succeeded), code="" if r.succeeded else r.failure_code.value, note="", steps=steps, moved=moved)
+
+
+def crowd_in(arm, target: str, others: list[str], seed: int, gap: float = 0.010) -> None:
+    """Put the others around the target, about a centimetre from it."""
+    from scipy import ndimage  # noqa: F401
+    w, rng = arm.world, np.random.default_rng([seed, 77])
+    x, y, a0 = 0.47 + rng.uniform(-0.03, 0.03), rng.uniform(-0.05, 0.05), rng.uniform(0, 2 * math.pi)
+    for n in others:                                       # out of the way first
+        w.put_object(n, 0.75, -0.5 + 0.12 * others.index(n))
+    w.put_object(target, x, y, yaw=rng.uniform(0, math.pi))
+    w.step(0.3)
+    m, d = w.model, w.data
+
+    def shape(name):
+        b = m.body(f"obj_{name}").id
+        pts = [d.geom_xpos[g] + (m.mesh_vert[m.mesh_vertadr[k]: m.mesh_vertadr[k] + m.mesh_vertnum[k]] @ d.geom_xmat[g].reshape(3, 3).T)
+               for g in range(m.ngeom) if m.geom_bodyid[g] == b and (k := m.geom_dataid[g]) >= 0]
+        return np.concatenate(pts)[:, :2] if pts else d.xpos[b][None, :2]
+    placed = [shape(target)]
+    for i, n in enumerate(others):
+        a = a0 + 2 * math.pi * i / len(others) + rng.uniform(-0.25, 0.25)
+        yaw, u = rng.uniform(0, 2 * math.pi), np.array([math.cos(a), math.sin(a)])
+        w.put_object(n, 0.75, 0.45, yaw=yaw)
+        w.step(0.02)
+        own = shape(n) - np.array([0.75, 0.45])
+        for r in np.arange(0.01, 0.30, 0.002):             # slide it out from the middle until it clears everything
+            at = np.array([x, y]) + r * u + own
+            if all(np.min(np.linalg.norm(at[::3, None] - q[None, ::3], axis=-1)) > gap and not _overlap(at, q) for q in placed):
+                w.put_object(n, *(np.array([x, y]) + r * u), yaw=yaw)
+                w.step(0.02)
+                placed.append(shape(n))
+                break
+    w.step(0.6)
+
+
+def _overlap(p: np.ndarray, q: np.ndarray) -> bool:
+    """Does the outline (convex) of one lie over the other?"""
+    from scipy.spatial import ConvexHull
+    for a, b in ((p, q), (q, p)):
+        if len(a) >= 3:
+            h = ConvexHull(a).equations
+            if (b @ h[:, :2].T + h[:, 2] <= 0.0).all(1).any():
+                return True
+    # crossing outlines without a corner inside: separate them by the edge directions of both
+    for h in [ConvexHull(v).equations for v in (p, q) if len(v) >= 3]:
+        for n in h[:, :2]:
+            if (p @ n).max() < (q @ n).min() or (q @ n).max() < (p @ n).min():
+                return False
+    return True
+
+
+CROWD = [0]        # --crowd
+
+METHODS = {"heed": heed, "noroom": lambda arm, t: heed(arm, t, room=False), "eyes": eyes, "outlines": outlines, "checked": checked, "truth": scripted_truth, "camera": scripted_camera, "depth": depth_grasp}
 
 
 def read_rows(out: Path) -> list[dict]:
@@ -325,6 +403,7 @@ def main() -> None:
     ap.add_argument("--sample", type=int, default=0, help="only this many trials, drawn at random but always the same ones, spread over the kinds of shape")
     ap.add_argument("--stub", action="store_true", help="method eyes without the internet: the simulator plays the vision model and SAM 2")
     ap.add_argument("--versus", default="", help="a folder with results of another method: the same trials side by side")
+    ap.add_argument("--crowd", type=int, default=0, help="this many other objects about 1 cm around the target (methods heed, and noroom: heed without make_room)")
     ap.add_argument("--only", nargs="*", default=[], help="these objects only")
     ap.add_argument("--part", default="1/1", help="k/n: run only the k-th of n parts, to use several windows at once (same --out)")
     ap.add_argument("--tries", type=int, default=3, help="method checked: grasps per object")
@@ -335,6 +414,7 @@ def main() -> None:
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
     NOISE[0], TRIES[0], REAL[0], CAMERA[0], RAW[0], STUB[0] = a.noise / 1000, a.tries, a.real, a.camera, a.no_repair, a.stub
+    CROWD[0] = a.crowd
     if a.split == "test":
         print("TEST objects: these are the final numbers. Do not change a method after looking at them.")
     out = Path(a.out)
@@ -356,7 +436,7 @@ def main() -> None:
             continue
         seed, names = 40_000 + 100 * trial + sum(map(ord, o["name"])) % 97, None
         for attempt in range(8):                       # long objects do not fit every draw: draw again
-            cfg, target, others = unseen_config(o["name"], seed + 1000 * attempt, distractors=2 if attempt < 5 else 1, objects=objects)
+            cfg, target, others = unseen_config(o["name"], seed + 1000 * attempt, distractors=CROWD[0] or (2 if attempt < 5 else 1), objects=objects)
             if CAMERA[0]:
                 cam = cfg["sim"]["cameras"]["overhead"]
                 cam.update(pos=[0.45, 0.0, CAMERA[0]], fovy=2 * math.degrees(math.atan(240 / 613)))
@@ -371,7 +451,11 @@ def main() -> None:
         if names is None:
             print(f"{o['name']}: no place on the table", flush=True)
             continue
+        if CROWD[0]:
+            crowd_in(arm, target, others, seed)
         arm.stop()
+        start = {n: arm.world.object_poses()[n].position.copy() for n in others}
+        c0 = float(arm.world.data.time)
         z0, t1 = float(arm.world.object_poses()[target].position[2]), time.time()
         try:
             res = METHODS[a.method](arm, target)
@@ -384,6 +468,10 @@ def main() -> None:
                 continue
             res = dict(said=False, code="CRASH", note=f"{type(e).__name__}: {e}"[:160])
         ok, lift = held(arm, target, z0)
+        if CROWD[0]:                                   # what became of the neighbours that were not moved on purpose?
+            now, out_of = arm.world.object_poses(), res.get("moved", [])
+            res.update(fell=[n for n in others if now[n].position[2] < -0.02], arm_s=round(float(arm.world.data.time) - c0 - 2.0),
+                       shoved=[n for n in others if n not in out_of and now[n].position[2] > -0.02 and np.linalg.norm(now[n].position[:2] - start[n][:2]) > 0.02])
         row = dict(target=target, trial=trial, shape_class=o["shape_class"], split=a.split, method=a.method, held=ok, lift_m=round(lift, 3), others=others, seconds=round(time.time() - t1, 1), **res)
         with log.open("a") as f:
             f.write(json.dumps(row) + "\n")
@@ -391,6 +479,10 @@ def main() -> None:
         print(f"{target[:38]:39s} {o['shape_class']:9s} {'PICKED' if ok else 'no    '} {res['code'] or ('' if ok else 'DROPPED'):15s} {row['seconds']:.0f}s", flush=True)
     rows = read()
     text = report(rows, f"Unseen objects, {a.split}, method {a.method}: {len(rows)} trials, " + (f"up to {a.tries} grasps each" if a.method in ("checked", "outlines", "eyes") else "one try each"))
+    if a.crowd:
+        text += f"\n\nNeighbours: {sum(len(r.get('fell', [])) for r in rows)} fell off the table, {sum(len(r.get('shoved', [])) for r in rows)} shoved more than 2 cm, in {len(rows)} crowds of {a.crowd}; "
+        text += f"room made in {sum(bool(r.get('moved')) for r in rows)}; {np.mean([r.get('arm_s', 0) for r in rows]):.0f} s of arm time per pick\n"
+        text += f"picked and nothing knocked off: {sum(r['held'] and not r.get('fell') for r in rows)} of {len(rows)}"
     if a.method == "eyes":
         text += "\n\n" + seeing(rows)
     if a.versus:
