@@ -10,8 +10,12 @@ In WSL, from the project folder (DeepSeek key in .env; the outlines of a scene a
 The same for all three: scene, object, place, a RealSense's errors in the depth (sim/realsense.py, camera 0.8 m up), outlines from DeepSeek and SAM 2, repair of the depth,
 arm, speed, and the simulator's verdict. Only the way to the grasp differs:
     script   as it was on Dec 27: the object is one box, held across its narrow side in the middle. One try, no check.
-    net      GR-ConvNet v3 (IROS 2020) with its published weights says where and at which angle; three tries with HEED's grip check
-    heed     HEED as it is: its own grasp finder and grip check, three tries, makes room when neighbours are in the way
+    net_cam  GR-ConvNet v3 (IROS 2020) with its published weights says where and at which angle; three tries with HEED's grip check
+    heed_cam HEED as it is: its own grasp finder and grip check, three tries, makes room when neighbours are in the way
+Both see the object only through the camera; `truth_reads` in each row counts how often the pick asked the simulator for a true position (must be 0).
+`net` and `heed` are the first runs of Dec 29. There, HEED's check "is it still on the table?" and its fallback to the old script read the TRUE position, and the network
+had no such check: not a fair comparison, found the same evening by the calibration test. The second run also does without the simulator's "would the fingers hit
+a neighbour?", which all three had. Nothing else was changed.
 WHICH object is meant comes from the simulator. Written before the first run on the final objects: HEED is better than another method if more trials are won only by HEED
 than only by the other and a sign test on those gives p < 0.05. After this run nothing is tuned on these objects any more.
 """
@@ -33,8 +37,9 @@ import unseen_test as U  # noqa: E402
 from smartarm.stats import wilson  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
-METHODS = ("script", "net", "heed")
-TITLE = {"script": "Old script", "net": "Grasp network (GR-ConvNet)", "heed": "HEED"}
+METHODS = ("script", "net_cam", "heed_cam")
+OLD = ("net", "heed")            # the first runs of Dec 29, kept for the record
+TITLE = {"script": "Old script", "net": "Grasp network, first run (weaker grip check)", "heed": "HEED, first run (helped by true positions)", "net_cam": "Grasp network (GR-ConvNet)", "heed_cam": "HEED"}
 CAMERA = 0.8
 FROZEN = ("smartarm/skills/depth_grasp.py", "smartarm/skills/make_room.py", "smartarm/skills/classical.py", "smartarm/perception/discovery.py",
           "smartarm/perception/outlines.py", "smartarm/perception/eyes.py", "smartarm/sim/realsense.py", "configs/arms/ur5e.yaml")
@@ -44,7 +49,7 @@ NET = dict(model="grconvnet3_jacquard", side=0.45, reach=0.040)         # the be
 def code_version(method: str) -> str:
     """Changes when any file that decides a pick changes: the report warns when results of different versions are mixed."""
     h = hashlib.sha1()
-    for f in FROZEN + (("smartarm/skills/grasp_net.py",) if method == "net" else ()):
+    for f in FROZEN + (("smartarm/skills/grasp_net.py",) if method.startswith("net") else ()):
         h.update((ROOT / f).read_bytes().replace(b"\r\n", b"\n"))
     return h.hexdigest()[:10]
 
@@ -89,6 +94,51 @@ def make_eyes(world, stub: bool, folder: Path) -> SavedEyes:
     return SavedEyes(Eyes(U.CLIENT[0], U.TRACER[0], sharp=lambda: world.render_sharp("overhead")), folder)
 
 
+class Seen:
+    """Where the camera sees an object now (None: not on the table). The simulator only says which of the outlines is the one with this name."""
+
+    def __init__(self, world, loc):
+        self.world, self.loc = world, loc
+
+    def __call__(self, name: str):
+        from smartarm.perception.locator import estimate_from_candidate
+        _, _, disc = self.loc._discover()
+        c = U.by_outline(self.world, self.loc, name, [0.0])
+        return None if c is None else estimate_from_candidate(name, c, disc.plane)
+
+
+def pick_by_camera(arm, target: str, net: bool, eyes, real) -> dict:
+    from smartarm.perception import GenericLocator
+    from smartarm.sim.shapes import ShapeTruth
+    from smartarm.skills import ClassicalSkills
+    from smartarm.skills.depth_grasp import CheckedPick
+    w = arm.world
+    loc = GenericLocator(w, outliner=eyes, real_depth=real, use_reference=False)
+    seen = Seen(w, loc)
+    sk = ClassicalSkills(arm, locate=ShapeTruth(w), plan_locate=seen, scanner=loc, perception_only=True, depth_pick=True)      # perception_only counts what is asked of ShapeTruth
+    sk._pad_collision = lambda *a, **k: ""                  # would the fingers hit a neighbour? asked of the true scene; HEED's grasp finder checks that itself in the depth picture
+    sk.recover({})
+    if net:
+        from smartarm.skills.grasp_net import NetGraspFinder
+        sk.cramped_ok = True
+
+        def outline(name):
+            frame, _, disc = loc._discover()
+            c = U.by_outline(w, loc, name, [0.0])
+            return None if c is None else (c.mask, frame, disc)
+
+        def on_table(name):                                 # as in ClassicalSkills._pick_by_depth
+            e = seen(name)
+            return e is not None and e.position[2] < e.resting_z + 0.03
+        sk.scanner = None
+        cp = CheckedPick(sk, outline, on_table=on_table)
+        cp.finder = NetGraspFinder(**NET)
+        cp.finder.skills = sk
+        r = cp.pick(target, lambda: loc._discover(True)[::2])
+        return dict(said=r["said"], code=r["why"], tries=r["tries"], log=cp.log, truth_reads=sk.truth_reads)
+    return dict(heed_steps(sk, target), truth_reads=sk.truth_reads)
+
+
 def pick(arm, target: str, method: str, eyes) -> dict:
     from smartarm.perception import GenericLocator
     from smartarm.perception.locator import estimate_from_candidate
@@ -98,6 +148,8 @@ def pick(arm, target: str, method: str, eyes) -> dict:
     from smartarm.skills.depth_grasp import CheckedPick
     w = arm.world
     real = RealDepth(sum(map(ord, target)) + int(1000 * abs(w.object_poses()[target].position[0])))
+    if method.endswith("_cam"):
+        return pick_by_camera(arm, target, method == "net_cam", eyes, real)
     loc, best = GenericLocator(w, outliner=eyes, real_depth=real), [0.0]
 
     def locate(name):
@@ -130,10 +182,16 @@ def pick(arm, target: str, method: str, eyes) -> dict:
     sk = ClassicalSkills(arm, locate=ShapeTruth(w), depth_pick=True)
     sk.outliner, sk.real_depth = eyes, real
     sk.recover({})                                  # as the others: the arm stands exactly the same in the first picture, so they share its outlines
+    return heed_steps(sk, target)
+
+
+def heed_steps(sk, target: str) -> dict:
+    """What the Executive does: pick, and when that says the neighbours leave no room, make_room and pick again."""
     steps, moved, tries = [], [], 0
     for _ in range(3):
         r = sk.pick({"object": target})
         tries += int(sk.last_depth.get("tries", 0)) or 1
+        by_script = not sk.last_depth.get("log")
         steps.append("pick" if r.succeeded else f"pick {r.failure_code.value}")
         if r.succeeded or r.failure_code.value != "COLLISION":
             break
@@ -142,7 +200,7 @@ def pick(arm, target: str, method: str, eyes) -> dict:
         steps.append("make_room" + ("" if m.succeeded else f" failed: {m.visual_diff[:100]}"))
         if not m.succeeded:
             break
-    return dict(said=bool(r.succeeded), code="" if r.succeeded else r.failure_code.value, tries=tries, steps=steps, moved=moved)
+    return dict(said=bool(r.succeeded), code="" if r.succeeded else r.failure_code.value, tries=tries, steps=steps, moved=moved, by_script=by_script)
 
 
 def set_table(o: dict, trial: int, objects: list, crowd: int):
@@ -187,7 +245,7 @@ def sign_test(a: int, b: int) -> float:
 
 def report(rows: dict, title: str) -> str:
     keys = {(t, k) for _, t, k in rows}
-    have = [m for m in METHODS if any(k[0] == m for k in rows)]
+    have = [m for m in ("script", "net", "heed", "net_cam", "heed_cam") if any(k[0] == m for k in rows)]
     keys = sorted(k for k in keys if all((m, *k) in rows for m in have))
     R = {m: [rows[(m, *k)] for k in keys] for m in have}
     if not keys:
@@ -205,24 +263,28 @@ def report(rows: dict, title: str) -> str:
     for c in U.CLASSES:
         if any(r["shape_class"] == c for r in R[have[0]]):
             out.append(f"| {c} | " + " | ".join(cell([r for r in R[m] if r["shape_class"] == c]) for m in have) + " |")
-    if "heed" in have:
+    best = "heed_cam" if "heed_cam" in have else "heed"
+    if best in have:
         out.append("")
-        for m in have[:-1]:
-            a = sum(h["held"] and not o["held"] for h, o in zip(R["heed"], R[m]))
-            b = sum(o["held"] and not h["held"] for h, o in zip(R["heed"], R[m]))
+        for m in [m for m in have if not m.startswith("heed")]:
+            a = sum(h["held"] and not o["held"] for h, o in zip(R[best], R[m]))
+            b = sum(o["held"] and not h["held"] for h, o in zip(R[best], R[m]))
             p = sign_test(a, b)
             verdict = "a real difference" if p < 0.05 else "could be chance"
-            out.append(f"HEED against {TITLE[m]}: {a} trials won only by HEED, {b} only by the other; p = {p:.2g}: {verdict}")
-        out += ["", "HEED's failures: " + (", ".join(f"{r['target']} ({r['code'] or 'dropped'})" for r in R["heed"] if not r["held"]) or "none")]
-        moved = sum(bool(r.get("moved")) for r in R["heed"])
+            out.append(f"{TITLE[best]} against {TITLE[m]}: {a} trials won only by HEED, {b} only by the other; p = {p:.2g}: {verdict}")
+        out += ["", "HEED's failures: " + (", ".join(f"{r['target']} ({r['code'] or 'dropped'})" for r in R[best] if not r["held"]) or "none")]
+        moved = sum(bool(r.get("moved")) for r in R[best])
         if moved:
-            out.append(f"HEED made room in {moved} trials, {sum(bool(r.get('moved')) and r['held'] for r in R['heed'])} of them picked")
+            out.append(f"HEED made room in {moved} trials, {sum(bool(r.get('moved')) and r['held'] for r in R[best])} of them picked")
     if any("fell" in r for r in R[have[0]]):
         out.append("Neighbours knocked off the table: " + ", ".join(f"{TITLE[m]} {sum(len(r.get('fell', [])) for r in R[m])}" for m in have))
     for m in have:
         versions = sorted({r["version"] for r in R[m]})
         if len(versions) > 1:
             out += ["", f"WARNING: {TITLE[m]}: results of {len(versions)} different versions of the code are mixed here ({', '.join(versions)})."]
+    reads = sum(r.get("truth_reads", 0) for m in have if m.endswith("_cam") for r in R[m])
+    if any(m.endswith("_cam") for m in have):
+        out += ["", f"true positions read during the picks: {reads}"]
     cost = sum(r["cost"] for r in rows.values())
     out += ["", f"DeepSeek: {sum(r['asked'] for r in rows.values())} looks, {cost:.3f} USD"]
     crash = [r for r in rows.values() if r["code"] == "CRASH"]
@@ -234,7 +296,7 @@ def report(rows: dict, title: str) -> str:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--split", choices=["dev", "test"], default="test")
-    ap.add_argument("--methods", default=",".join(m for m in METHODS if m != "net" or (ROOT / "smartarm/skills/grasp_net.py").exists()))
+    ap.add_argument("--methods", default=",".join(m for m in METHODS if not m.startswith("net") or (ROOT / "smartarm/skills/grasp_net.py").exists()))
     ap.add_argument("--trials", type=int, default=2)
     ap.add_argument("--sample", type=int, default=0)
     ap.add_argument("--crowd", type=int, default=0, help="this many neighbours about 1 cm around the target")
