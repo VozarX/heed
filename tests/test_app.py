@@ -7,7 +7,7 @@ import pytest
 
 from smartarm.app.events import EventBus, Scrubber
 from smartarm.app.hooks import RecordingClient
-from smartarm.app.runtime import AppRuntime, Stack
+from smartarm.app.runtime import AppRuntime, Busy, Stack
 from smartarm.core import Executive, FailureCode, SkillResult
 from smartarm.llm import StubClient
 from smartarm.llm.scene import SceneDescription, Thing
@@ -200,7 +200,7 @@ def test_the_web_layer_round_trip():
         with c.websocket_connect("/ws") as ws:
             hello = ws.receive_json()
             assert hello["type"] == "hello" and hello["status"]["sim"] == "ready"
-            assert c.post("/api/say", json={"text": "apple in the bowl"}).json()["ok"]
+            assert c.post("/api/say", json={"text": "apple in the bowl", "approve": False}).json()["ok"]
             seen = []
             for _ in range(80):
                 e = ws.receive_json()
@@ -211,6 +211,68 @@ def test_the_web_layer_round_trip():
         wait_idle(rt)
         assert c.get("/api/status").json()["busy"] is False
     rt.close()
+
+
+def test_a_command_waits_for_a_yes_unless_told_otherwise_and_the_new_page_is_served():
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
+    from fastapi.testclient import TestClient
+    from smartarm.app.server import create_app
+
+    rt, t, _ = make_runtime([r(APPLE)])
+    with TestClient(create_app(rt, page="web")) as c:
+        page = c.get("/").text
+        for f in ("/static/assets/app.js", "/static/assets/index.css"):
+            assert f in page and c.get(f).status_code == 200
+        assert c.post("/api/resume").status_code == 409, "nothing to carry on with"
+        assert c.post("/api/views", json={"views": ["top"]}).json()["ok"]
+        assert c.post("/api/say", json={"text": "apple in the bowl"}).json()["ok"]
+        t0 = time.time()
+        while "plan" not in types(rt):
+            assert time.time() - t0 < 5
+            time.sleep(0.02)
+        time.sleep(0.2)
+        assert t.picks == 0 and rt.busy
+        assert c.post("/api/approve", json={"run": True}).json()["ok"]
+        wait_idle(rt)
+        assert t.placed == {"apple": "bowl"}
+    rt.close()
+
+
+def test_after_a_stop_the_plan_can_be_carried_on_without_asking_the_model_again():
+    holder = {}
+    rt, t, client = make_runtime([r(APPLE)], hook=lambda n: holder["rt"].request_stop() if n == 1 else None)
+    holder["rt"] = rt
+    rt.say("apple in the bowl")
+    wait_idle(rt)
+    assert t.placed == {}
+    rt.resume()
+    wait_idle(rt)
+    assert t.placed == {"apple": "bowl"} and types(rt).count("llm_call") == 1
+    assert [e for e in rt.bus.snapshot() if e["type"] == "plan"][-1]["resumed"]
+    rt.home()
+    wait_idle(rt)
+    assert "rested" in types(rt)
+    with pytest.raises(Busy):
+        rt.resume()                                  # the plan was dropped
+    rt.close()
+
+
+def test_slow_drawing_gives_fewer_pictures_not_a_slower_arm():
+    from types import SimpleNamespace
+    from smartarm.app.hooks import FrameSampler
+
+    arm = SimpleNamespace(world=SimpleNamespace(data=SimpleNamespace(time=0.0)))
+    arm.wait = lambda s: setattr(arm.world.data, "time", arm.world.data.time + s)
+    fs, n = FrameSampler(arm, EventBus(), None, min_wall_s=0.0), []
+
+    def publish():
+        n.append(arm.world.data.time)
+        fs._last_sim, fs._cost = arm.world.data.time, 1.0       # a picture takes a whole second
+    fs.publish = publish
+    fs.attach()
+    arm.wait(12.0)
+    assert 8 <= len(n) <= 11, n
 
 
 def test_recording_client_status_never_holds_the_key():

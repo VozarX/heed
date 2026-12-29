@@ -11,10 +11,10 @@ from fastapi.staticfiles import StaticFiles
 
 from .runtime import Busy, AppRuntime
 
-STATIC = Path(__file__).parent / "static"
 
-
-def create_app(runtime: AppRuntime) -> FastAPI:
+def create_app(runtime: AppRuntime, page: str = "static") -> FastAPI:
+    """page: the folder with the page: `static` (Dec 19, plain) or `web` (Dec 29, built from webapp/)."""
+    here = Path(__file__).parent / page
     app = FastAPI(title="HEED", docs_url=None, redoc_url=None)
     bus = runtime.bus
 
@@ -23,7 +23,7 @@ def create_app(runtime: AppRuntime) -> FastAPI:
 
     @app.get("/")
     def index():
-        return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-store"})
+        return FileResponse(here / "index.html", headers={"Cache-Control": "no-store"})
 
     @app.get("/api/status")
     def status():
@@ -58,6 +58,27 @@ def create_app(runtime: AppRuntime) -> FastAPI:
                     bus.publish("outcome", reply=f"Okay, I will leave the {str(body.get('label') or body.get('id'))} alone.", answered=True)
             else:
                 runtime.say(str(body.get("text", "")), source="button", approve=bool(body.get("approve", True)))
+        except Busy as e:
+            return busy(e)
+        return {"ok": True}
+
+    @app.post("/api/views")
+    async def views(req: Request):
+        runtime.look_at([str(v) for v in (await req.json()).get("views", [])])
+        return {"ok": True}
+
+    @app.post("/api/resume")
+    def resume():
+        try:
+            runtime.resume()
+        except Busy as e:
+            return busy(e)
+        return {"ok": True}
+
+    @app.post("/api/home")
+    def home():
+        try:
+            runtime.home()
         except Busy as e:
             return busy(e)
         return {"ok": True}
@@ -108,5 +129,5 @@ def create_app(runtime: AppRuntime) -> FastAPI:
             r.headers["Cache-Control"] = "no-store"
             return r
 
-    app.mount("/static", NoCacheStatic(directory=STATIC), name="static")
+    app.mount("/static", NoCacheStatic(directory=here), name="static")
     return app

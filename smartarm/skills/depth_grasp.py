@@ -467,6 +467,9 @@ class CheckedPick:
                 sk.arm.move_to_joints(sk._full(sk.home[:sk.n_ik], sk.home[sk.n_ik], False))
             sk.arm.wait(0.3)
             at_home = self._gap()
+            if getattr(sk, "on_step", None):
+                sk.on_step("fingers", gap_mm=round(at_home, 1))
+                sk.on_step("gone")
             f2, d2 = look()
             there = self.still_there(before, mask, self._heights(f2, d2))
             if getattr(d2, "outliner", None) is None and getattr(d2, "repair", False) and np.median(before[mask]) < max(0.012, 3 * d2.noise):

@@ -24,3 +24,6 @@ scratch/
 *.log
 MUJOCO_LOG.TXT
 results/**/videos/
+
+# the page: built with Node only when it is changed
+webapp/node_modules/

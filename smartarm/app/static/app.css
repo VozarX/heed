@@ -42,6 +42,7 @@ img { width: 100%; border-radius: 8px; border: 1px solid var(--line); background
 .reset { display: flex; gap: 6px; align-items: center; margin: 8px 0; flex-wrap: wrap; color: var(--dim); font-size: 12px; }
 .reset input { background: var(--panel); color: var(--fg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; width: 90px; } .reset input#objects { width: 150px; }
 footer { padding: 0 14px 10px; } #calls-wrap { display: grid; grid-template-columns: 1fr 1.4fr; gap: 12px; height: 210px; }
+#calls-wrap table { height: auto; } #col-view { overflow-y: auto; }
 #calls-wrap > * { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: auto; }
 table { border-collapse: collapse; width: 100%; font-size: 12px; } th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--line); } th { color: var(--dim); position: sticky; top: 0; background: var(--panel); }
 tbody tr { cursor: pointer; } tbody tr:hover, tbody tr.sel { background: #222735; }

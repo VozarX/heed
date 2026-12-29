@@ -39,6 +39,7 @@ class Stack:
     containers: tuple = ()
     info: dict = field(default_factory=dict)      # shown in the status bar: {"seed": ..., "objects": ...}
     eyes: object = None                # perception/eyes.py Eyes: its looks are model calls too, and are counted with the others
+    views: object = None               # (names) -> None: which pictures the page is looking at, so that no others are drawn
     attach: object = None              # (publish) -> None: called once, so that the stack can tell the page what it sees and how it grips
 
 
@@ -61,6 +62,7 @@ class AppRuntime:
         self.ready = threading.Event()
         self.error: str | None = None
         self._approval = {"event": threading.Event(), "run": False}
+        self._last_goal = None                # (goal, sentence, say) of the last command, for "carry on" after a stop
         self._stt_lock = threading.Lock()
         self.stt_state = "off" if stt is None else "loading"
         self._thread = threading.Thread(target=self._main, name="heed-worker", daemon=True)
@@ -131,11 +133,19 @@ class AppRuntime:
             job = self.jobs.get()
             if job[0] == "quit":
                 return
+            if job[0] == "frame":                    # only a new picture: nobody has to wait for that
+                try:
+                    self._job_frame()
+                except Exception:
+                    pass
+                continue
             self.busy = True
             self.publish_status()
             try:
                 getattr(self, "_job_" + job[0])(*job[1:])
-            except Stopped:
+            except Stopped:                       # stopped outside a plan: while looking, or on the way back to rest
+                if self.stack.session.after_stop is not None:
+                    self.stack.session.after_stop()
                 self.bus.publish("outcome", reply="Stopped.", stopped=True)
             except Exception as e:                # a bug or a network error ends the command, never the app
                 self.bus.publish("error", where=job[0], message=f"{type(e).__name__}: {e}", trace=traceback.format_exc()[-1500:])
@@ -148,7 +158,7 @@ class AppRuntime:
     def _submit(self, *job) -> None:
         if not self.ready.is_set():
             raise Busy("the simulator is still starting")
-        if self.busy or not self.jobs.empty():
+        if self.busy or any(j[0] != "frame" for j in list(self.jobs.queue)):
             raise Busy("a command is running")
         self.jobs.put(job)
 
@@ -161,6 +171,22 @@ class AppRuntime:
 
     def reset(self, seed: int | None = None, objects: str | None = None) -> None:
         self._submit("reset", seed, objects)
+
+    def resume(self) -> None:
+        """Carry on with the plan that was stopped. What is already done stays done."""
+        if self._last_goal is None:
+            raise Busy("there is no plan to carry on with")
+        self._submit("resume")
+
+    def home(self) -> None:
+        self._submit("home")
+
+    def look_at(self, views: list) -> None:
+        """The page shows these pictures now. Drawn at once when nothing is running."""
+        if self.stack is not None and self.stack.views is not None:
+            self.stack.views(views)
+            if not self.busy and self.ready.is_set():
+                self.jobs.put(("frame",))
 
     def approve(self, run: bool) -> bool:
         if not self.busy:
@@ -190,6 +216,7 @@ class AppRuntime:
                 self.bus.publish("question", kind="model", text=out.reply, options=[])      # the person answers a model question by typing or speaking
             self._finish(out)
             return
+        self._last_goal = (plan.goal, text, plan.say)
         self.bus.publish("plan", say=plan.say, needs_approval=approve, **goal_view(plan.goal))
         if self.sampler:
             self.sampler.publish()
@@ -203,6 +230,29 @@ class AppRuntime:
 
         out = s.session.execute(plan, out, approve=ask)
         self._finish(out)
+
+    def _job_frame(self) -> None:
+        if self.sampler:
+            self.sampler.publish()
+
+    def _job_home(self) -> None:
+        self._last_goal = None
+        self.bus.publish("moving", text="Going back to the rest position")
+        if self.stack.recover is not None:
+            self.stack.recover()
+        self._job_frame()
+        self.bus.publish("rested")
+
+    def _job_resume(self) -> None:
+        s, (goal, sentence, say) = self.stack, self._last_goal
+        self.stop.clear()
+        self.bus.publish("moving", text="Going back to look at the table again")
+        if s.session.fresh is not None:
+            s.session.fresh()                 # goes to the rest position first, then looks
+        elif s.recover is not None:
+            s.recover()
+        self.bus.publish("plan", say=say, needs_approval=False, resumed=True, **goal_view(goal))
+        self._finish(s.session.run_goal(goal, sentence, say))
 
     def _job_tidy_it(self, obj: str, destination: str) -> None:
         s = self.stack
@@ -240,7 +290,9 @@ class AppRuntime:
             self.sampler.publish()
         d = dataclasses.asdict(out)
         self.bus.publish("outcome", **d, total_cost_usd=round(self.client.total_cost, 6))
-        if s.leftovers_fn is not None and out.goal is not None and not out.stopped:
+        if out.stopped:                       # the arm stands over the table: the next command goes to the rest position and looks
+            return
+        if s.leftovers_fn is not None and out.goal is not None:
             left = [o for o in s.leftovers_fn() if o.get("destination")]
             if left:
                 self.bus.publish("question", kind="leave", text="I left these alone. Do you want them tidied?", objects=left,

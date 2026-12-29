@@ -1,0 +1,35 @@
+@import "tailwindcss";
+@import "@fontsource/ibm-plex-sans/latin-400.css";
+@import "@fontsource/ibm-plex-sans/latin-500.css";
+@import "@fontsource/ibm-plex-sans/latin-600.css";
+@import "@fontsource/ibm-plex-mono/latin-400.css";
+
+@theme {
+  --font-sans: "IBM Plex Sans", "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", Consolas, monospace;
+  --color-ground: #0f1317;
+  --color-panel: #1a2026;
+  --color-raised: #2b3842;
+  --color-rule: #2f3a43;
+  --color-edge: #55636e;
+  --color-ink: #edf1f4;
+  --color-quiet: #aab5be;
+  --color-amber: #ffb02e;
+  --color-amber-ink: #1b1300;
+  --color-amber-soft: #ffd98f;
+  --color-amber-deep: #332a18;
+  --color-sky: #8cc4e8;
+  --color-good: #7bd3a0;
+  --color-bad: #ff9b9f;
+  --color-stop: #d9363c;
+}
+@layer base {
+  html, body, #root { height: 100%; }
+  body { margin: 0; background: var(--color-ground); color: var(--color-ink); font-family: var(--font-sans); font-size: 15px; line-height: 1.4; }
+  button { cursor: pointer; }
+  button:disabled { cursor: default; opacity: 0.45; }
+  :focus-visible { outline: 2px solid var(--color-amber); outline-offset: 2px; }
+}
+@keyframes turn { to { transform: rotate(360deg); } }
+.turn { animation: turn 1.1s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .turn { animation: none; } }

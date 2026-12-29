@@ -114,6 +114,7 @@ class ClassicalSkills(PlacingMixin, PushMixin, MakeRoomMixin):
 
     # ---- what is known about the objects: from the simulator's list, or (things set) only from what the camera has seen ----
     things = None                # perception/things.py Sight
+    on_step = None               # on_step(box, **facts): where the pick is now ("fingers", "gone"), for a display
     on_grasp = None              # on_grasp(name, grasp, try number): called when the depth pick has chosen a grip, for a display
 
     def _names(self):

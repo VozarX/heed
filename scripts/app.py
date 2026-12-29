@@ -60,7 +60,7 @@ def main(argv=None):
         build = lambda: seeing_stack(a.objects, a.seed, a.provider, a.replans, a.order, stub=a.stub, real=not a.perfect_depth)  # noqa: E731
     rt = AppRuntime(build, audio_dir=REPO_ROOT / "audio_in", stt=stt, vocabulary=vocabulary(cfg)).start()
     print(f"HEED is starting. Open http://localhost:{a.port} in your browser (the simulator takes a few seconds, the speech model about a minute the first time).")
-    uvicorn.run(create_app(rt), host=a.host, port=a.port, log_level="warning")
+    uvicorn.run(create_app(rt, page="static" if a.old or a.perception else "web"), host=a.host, port=a.port, log_level="warning")
     return 0
 
 

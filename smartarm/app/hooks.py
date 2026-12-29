@@ -123,6 +123,8 @@ class FrameSampler:
         self._orig = None
         self._next = 0.0
         self._last_wall = 0.0
+        self._cost = 0.0           # how long the last pictures took; slow drawing gets fewer pictures, not a slower arm
+        self._last_sim = -1e9
 
     def attach(self) -> None:
         self._orig = self.arm.wait
@@ -146,14 +148,16 @@ class FrameSampler:
             if gap > 1e-9:
                 self._orig(gap)
             self._next += self.dt
-            if time.time() - self._last_wall >= self.min_wall:
+            if time.time() - self._last_wall >= self.min_wall and self._next - self._last_sim >= 1.2 * self._cost:
                 self.publish()
         rest = end - float(self.arm.world.data.time)
         if rest > 1e-9:
             self._orig(rest)
 
     def publish(self) -> None:
-        self._last_wall = time.time()
-        over, third = self.frame_fn()
-        self.bus.publish("frame", overhead=base64.b64encode(jpeg(over)).decode(), third=base64.b64encode(jpeg(third)).decode(),
-                         sim_t=round(float(self.arm.world.data.time), 2))
+        self._last_wall, self._last_sim = time.time(), float(self.arm.world.data.time)
+        got = self.frame_fn()
+        self._cost = time.time() - self._last_wall
+        if not isinstance(got, dict):
+            got = dict(zip(("overhead", "third"), got))
+        self.bus.publish("frame", **{k: base64.b64encode(jpeg(v)).decode() for k, v in got.items()}, sim_t=round(float(self.arm.world.data.time), 2))
