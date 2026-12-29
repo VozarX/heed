@@ -38,7 +38,7 @@ TITLE = {"script": "Old script", "net": "Grasp network (GR-ConvNet)", "heed": "H
 CAMERA = 0.8
 FROZEN = ("smartarm/skills/depth_grasp.py", "smartarm/skills/make_room.py", "smartarm/skills/classical.py", "smartarm/perception/discovery.py",
           "smartarm/perception/outlines.py", "smartarm/perception/eyes.py", "smartarm/sim/realsense.py", "configs/arms/ur5e.yaml")
-NET = dict(model="grconvnet3_cornell", side=0.30, reach=0.025)          # chosen on practice objects
+NET = dict(model="grconvnet3_jacquard", side=0.45, reach=0.040)         # the best of 9 settings on 30 practice trials, chosen before any result on the final objects was read
 
 
 def code_version(method: str) -> str:
