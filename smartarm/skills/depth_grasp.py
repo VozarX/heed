@@ -305,9 +305,10 @@ class DepthGraspFinder:
 
     def grasps_on(self, mask: np.ndarray, frame, disc) -> list[Grasp]:
         from smartarm.perception.discovery import world_points
-        P = world_points(frame, disc.cam_pos, disc.cam_rot)
-        n, d = disc.plane
-        height = P @ n + d
+        P, height = getattr(disc, "points", None), getattr(disc, "height", None)
+        if P is None:
+            P = world_points(frame, disc.cam_pos, disc.cam_rot)
+            height = P @ disc.plane[0] + disc.plane[1]
         xy = P[mask][:, :2]
         lo, hi = xy.min(0), xy.max(0)
         hm = HeightMap(P, np.nan_to_num(height), mask, (lo + hi) / 2, float(np.linalg.norm(hi - lo) / 2 + 0.06))
@@ -358,6 +359,8 @@ class CheckedPick:
 
     def _heights(self, frame, disc) -> np.ndarray:
         from smartarm.perception.discovery import world_points
+        if getattr(disc, "height", None) is not None:
+            return disc.height
         n, d = disc.plane
         return np.nan_to_num(world_points(frame, disc.cam_pos, disc.cam_rot) @ n + d)
 

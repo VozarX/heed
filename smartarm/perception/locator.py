@@ -125,11 +125,13 @@ class GenericLocator:
     (nearest candidate) and nothing else: the estimate itself never reads the object's kind, size or pose."""
 
     def __init__(self, world, camera: str = "overhead", depth_noise: float = 0.0, seed: int = 0, max_assoc: float = 0.03,
-                 namer=None, refiner=None, by_label: bool = False, use_reference: bool = True):
+                 namer=None, refiner=None, by_label: bool = False, use_reference: bool = True, outliner=None, real_depth=None, repair: bool = True):
         """namer: a CandidateNamer (1.7.4) for `locate_all`; refiner: a SamRefiner (1.7.2). by_label: `locate(name)` finds the
         target whose id is `name` (the namer decides which candidate that is) instead of the one nearest the object's true position."""
         self.world, self.camera, self.depth_noise, self.max_assoc = world, camera, depth_noise, max_assoc
-        self.namer, self.refiner, self.by_label, self.use_reference = namer, refiner, by_label, use_reference
+        self.namer, self.refiner, self.by_label, self.use_reference, self.outliner = namer, refiner, by_label, use_reference, outliner
+        self.repair = repair
+        self.real_depth = real_depth       # sim/realsense.py RealDepth: the simulator's depth with a real camera's errors, which discovery then repairs
         self.rng = np.random.default_rng(seed)
         self.last_candidates: list = []
         self.last_targets: list[Target] = []
@@ -138,11 +140,13 @@ class GenericLocator:
 
     def _discover(self):
         from .discovery import TableDiscovery
-        disc = TableDiscovery.from_world(self.world, self.camera, use_reference=self.use_reference, refiner=self.refiner)   # containers may have moved since the last call
+        disc = TableDiscovery.from_world(self.world, self.camera, use_reference=self.use_reference and self.outliner is None, refiner=self.refiner, outliner=self.outliner, repair=self.repair and self.real_depth is not None)   # containers may have moved since the last call
         frame = self.world.render(self.camera, depth=True)
         if self.depth_noise:
             frame = type(frame)(frame.rgb, frame.depth + self.rng.normal(0, self.depth_noise, frame.depth.shape).astype(np.float32),
                                 frame.intrinsics, frame.timestamp)
+        if self.real_depth is not None:
+            frame = self.real_depth(frame, self.world.render_masks(self.camera).values())
         self.last_candidates = cands = disc(frame)
         self.last_plane, self.last_frame = disc.plane, frame
         return frame, cands, disc

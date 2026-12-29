@@ -19,6 +19,7 @@ from scipy import ndimage
 from ..hardware.base import CameraFrame
 from .fixtures import FixtureRegistry
 from .geometry import axis_yaw
+from .outlines import join
 
 _EIGHT = np.ones((3, 3), bool)
 
@@ -85,18 +86,46 @@ def fit_plane(points: np.ndarray, iters: int = 300, tol: float = 0.002, max_poin
     return n, float(-n @ c0)
 
 
-MIN_AREA, RGB_MIN_AREA = 0.6e-4, 1.7e-4      # m^2 on the table: smaller clusters are noise
+def straighten(height: np.ndarray, use: np.ndarray, blur: float = 1.0) -> tuple[np.ndarray, float]:
+    """(height with the table's bow taken out and lightly smoothed, how uneven the bare table is). A real table read from a real camera is a bent sheet, not a
+    plane (8 mm at 0.58 m); most of the picture is table, so a quadratic surface is fitted to whatever stays close to it."""
+    v, u = np.mgrid[-1:1:height.shape[0] * 1j, -1:1:height.shape[1] * 1j]
+    B = np.stack([np.ones_like(u), u, v, u * u, u * v, v * v], -1)
+    ok = use & np.isfinite(height)
+    if ok.sum() < 500:
+        return height, 0.0
+    r, spread = height, 0.03
+    for _ in range(8):
+        near = ok & (np.abs(r) < max(2.5 * spread, 0.003))
+        if near.sum() < 500:
+            break
+        r = height - B @ np.linalg.lstsq(B[near], height[near], rcond=None)[0]
+        spread = 1.48 * float(np.median(np.abs(r[near])))
+    seen = np.isfinite(r)
+    w = ndimage.gaussian_filter(seen.astype(float), blur)
+    out = np.where(w > 0.4, ndimage.gaussian_filter(np.where(seen, r, 0.0), blur) / np.maximum(w, 1e-6), np.nan)
+    return out, spread
+
+
+HALO_PX = 10          # how far a D435i smears an object's edge outwards, in pixels of a 640 x 480 picture
+MIN_AREA, RGB_MIN_AREA, OUTLINE_MIN_AREA = 0.6e-4, 1.7e-4, 0.5e-4      # m^2 on the table: smaller clusters are noise
 
 
 class TableDiscovery:
     def __init__(self, fixtures: FixtureRegistry, cam_pos: np.ndarray, cam_rot: np.ndarray, reference_rgb: np.ndarray | None = None,
                  min_height: float = 0.006, min_area_px: int | None = None, rgb_threshold: float = 40.0, rgb_min_area_px: int | None = None,
-                 rgb_exclude_px: int = 8, refiner=None):
+                 rgb_exclude_px: int = 8, refiner=None, outliner=None, repair: bool = False):
         """min_height: how far above the table plane a point must be (about 3x the 2 mm depth noise we test with).
         min_area_px, rgb_min_area_px: smaller clusters are noise. None: 0.6 cm^2 and 1.7 cm^2 on the table, whatever the camera's height
         (40 and 120 px at 0.5 m, where a pixel is 1.2 mm; 9 and 27 px at 1.2 m).
         reference_rgb: image of the empty table for the colour cue; rgb_threshold: colour distance (0-441) that counts as changed;
-        rgb_exclude_px: the colour cue ignores this many pixels around depth clusters (shadows, soft edges)."""
+        rgb_exclude_px: the colour cue ignores this many pixels around depth clusters (shadows, soft edges).
+        outliner: outliner(rgb, height, ignore) -> masks seen in the colour picture (outlines.TableColour, or an outline model). It replaces the empty-table picture:
+        flat things are found, and the flat parts of the others (a spoon's neck, a figure's arms) belong to their outline."""
+        self.outliner = outliner
+        self.repair = repair         # a real camera's depth: straighten the table, set the height limit by its noise, fill holes and sharpen edges with the outlines
+        self.points = self.height = None      # every pixel's place and its height above the table, repaired if asked: what the grasp finder works on
+        self.noise = 0.0             # how uneven the bare table looks, metres (repair only)
         self.fixtures, self.cam_pos, self.cam_rot, self.reference_rgb = fixtures, cam_pos, cam_rot, reference_rgb
         self.min_height, self.min_area_px = min_height, min_area_px
         self.rgb_threshold, self.rgb_min_area_px, self.rgb_exclude_px = rgb_threshold, rgb_min_area_px, rgb_exclude_px
@@ -124,14 +153,31 @@ class TableDiscovery:
         self.plane = fit_plane(flat if len(flat) > 500 else P[valid])
         n, d = self.plane
         height = np.where(valid, P @ n + d, 0.0)
+        min_height = self.min_height
+        if self.repair:
+            height, self.noise = straighten(np.where(valid, height, np.nan), ~ignore)
+            min_height = max(min_height, 3.0 * self.noise)
 
-        depth_mask = ndimage.binary_opening((height > self.min_height) & ~ignore, structure=_EIGHT)
+        depth_mask = ndimage.binary_opening((np.nan_to_num(height) > min_height) & ~ignore, structure=_EIGHT)
         cands = self._clusters(depth_mask, P, frame, min_area, {"depth"})
-        if self.reference_rgb is not None:
+        if self.outliner is not None:
+            seen = self.outliner(frame.rgb, np.where(valid, height, np.nan), ignore & valid)
+            heights = [c.mask for c in cands]
+            if self.repair:           # a bump in the noise is not an object: what has no colour of its own must stand out clearly
+                coloured = np.any(seen, axis=0) if seen else np.zeros(valid.shape, bool)
+                heights = [m for m in heights if (m & coloured).any() or np.nanpercentile(height[m], 90) > 6.0 * self.noise]
+            joined = join(heights, seen, max(6, round(OUTLINE_MIN_AREA / px)), halo_px=HALO_PX if self.repair else 0)
+            if self.repair:
+                from smartarm.skills.depth_grasp import clean_with_outlines
+                P, height = clean_with_outlines(P, height, [m for m, _ in joined], frame.intrinsics, self.cam_pos, self.cam_rot, plane=(n, d), table_noise=min_height)
+                valid = np.isfinite(P).all(axis=-1)
+            cands = sorted((self._candidate(m & valid, P, s) for m, s in joined if (m & valid).sum() >= 6), key=lambda c: -c.mask.sum())
+        elif self.reference_rgb is not None:
             diff = np.linalg.norm(frame.rgb.astype(float) - self.reference_rgb.astype(float), axis=-1)
             near = ndimage.binary_dilation(depth_mask, iterations=self.rgb_exclude_px)
             rgb_mask = ndimage.binary_opening((diff > self.rgb_threshold) & ~ignore & ~near & (height < self.min_height), structure=_EIGHT)
             cands += self._clusters(rgb_mask, P, frame, rgb_min_area, {"rgb"})
+        self.points, self.height = P, np.nan_to_num(height)
         if self.refiner is not None:
             cands = self.refiner(frame, cands, self, P, height)
         for i, c in enumerate(cands):

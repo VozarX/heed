@@ -396,9 +396,10 @@ class ClassicalSkills(PlacingMixin, PushMixin):
         """Pick with the depth grasp finder and the grip check. None: it has nothing to offer here (the object lies in a container, or the depth picture shows
         nothing to grasp), so the old way is tried."""
         from smartarm.perception import GenericLocator
+        from smartarm.perception.outlines import TableColour
         from smartarm.skills.depth_grasp import CheckedPick
         arm, t0 = self.arm, self.world.data.time
-        looker = self._looker or GenericLocator(self.world, use_reference=False)
+        looker = self._looker or GenericLocator(self.world, use_reference=False, outliner=TableColour())
         if np.abs(arm.get_joint_targets()[:self.n_ik + 1] - self.home[:self.n_ik + 1]).max() > 0.05:
             self.recover({})                                   # the arm must not hide the table
         first: dict = {}

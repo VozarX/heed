@@ -102,16 +102,29 @@ def depth_grasp(arm, target: str) -> dict:
 
 
 TRIES = [3]        # --tries
+RAW = [False]      # --no-repair
+REAL = [False]     # --real: depth as a RealSense would give it
+CAMERA = [0.0]     # --camera: height above the table, m (0: as configured)
 
 
-def checked(arm, target: str) -> dict:
+def outlines(arm, target: str) -> dict:
+    """`checked`, with the objects' outlines from the one colour picture (perception/outlines.py) instead of a picture of the empty table."""
+    from smartarm.perception.outlines import TableColour
+    return checked(arm, target, outliner=TableColour())
+
+
+def checked(arm, target: str, outliner=None) -> dict:
     """`depth`, then "am I holding it?" from the finger position and a second depth picture, and another grasp if not (CheckedPick)."""
     from smartarm.perception import GenericLocator
     from smartarm.sim.shapes import ShapeTruth
     from smartarm.skills import ClassicalSkills
     from smartarm.skills.depth_grasp import CheckedPick
     w = arm.world
-    loc, best = GenericLocator(w, depth_noise=NOISE[0]), [0.0]
+    real = None
+    if REAL[0]:
+        from smartarm.sim.realsense import RealDepth
+        real = RealDepth(sum(map(ord, target)) + int(1000 * abs(w.object_poses()[target].position[0])))
+    loc, best = GenericLocator(w, depth_noise=NOISE[0], outliner=outliner, real_depth=real, repair=not RAW[0]), [0.0]
 
     def look():
         frame, _, disc = loc._discover()
@@ -136,7 +149,7 @@ def checked(arm, target: str) -> dict:
     return dict(said=r["said"], code=r["why"], note="", outline_iou=round(best[0], 2), tries=r["tries"], log=cp.log, let_go_though_held=sum(seen))
 
 
-METHODS = {"checked": checked, "truth": scripted_truth, "camera": scripted_camera, "depth": depth_grasp}
+METHODS = {"outlines": outlines, "checked": checked, "truth": scripted_truth, "camera": scripted_camera, "depth": depth_grasp}
 
 
 def read_rows(out: Path) -> list[dict]:
@@ -209,9 +222,12 @@ def main() -> None:
     ap.add_argument("--part", default="1/1", help="k/n: run only the k-th of n parts, to use several windows at once (same --out)")
     ap.add_argument("--tries", type=int, default=3, help="method checked: grasps per object")
     ap.add_argument("--noise", type=float, default=0.0, help="random error on each depth pixel, in mm")
+    ap.add_argument("--real", action="store_true", help="depth with a real D435i's errors (sim/realsense.py) instead of --noise")
+    ap.add_argument("--no-repair", action="store_true", help="with --real: use that depth as it comes, to see what the repair is worth")
+    ap.add_argument("--camera", type=float, default=0.0, help="hang a camera with the D435i's real field of view this high above the table (m)")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
-    NOISE[0], TRIES[0] = a.noise / 1000, a.tries
+    NOISE[0], TRIES[0], REAL[0], CAMERA[0], RAW[0] = a.noise / 1000, a.tries, a.real, a.camera, a.no_repair
     if a.split == "test":
         print("TEST objects: these are the final numbers. Do not change a method after looking at them.")
     out = Path(a.out)
@@ -230,6 +246,9 @@ def main() -> None:
             seed, names = 40_000 + 100 * trial + sum(map(ord, o["name"])) % 97, None
             for attempt in range(8):                       # long objects do not fit every draw: draw again
                 cfg, target, others = unseen_config(o["name"], seed + 1000 * attempt, distractors=2 if attempt < 5 else 1, objects=objects)
+                if CAMERA[0]:
+                    cam = cfg["sim"]["cameras"]["overhead"]
+                    cam.update(pos=[0.45, 0.0, CAMERA[0]], fovy=2 * math.degrees(math.atan(240 / 613)))
                 try:
                     arm = SimArm(cfg=cfg)
                     arm.world.reset(seed + 1000 * attempt, [target, *others])
@@ -254,7 +273,7 @@ def main() -> None:
             close(arm)
             print(f"{target[:38]:39s} {o['shape_class']:9s} {'PICKED' if ok else 'no    '} {res['code'] or ('' if ok else 'DROPPED'):15s} {row['seconds']:.0f}s", flush=True)
     rows = read()
-    text = report(rows, f"Unseen objects, {a.split}, method {a.method}: {len(rows)} trials, " + (f"up to {a.tries} grasps each" if a.method == "checked" else "one try each"))
+    text = report(rows, f"Unseen objects, {a.split}, method {a.method}: {len(rows)} trials, " + (f"up to {a.tries} grasps each" if a.method in ("checked", "outlines") else "one try each"))
     (out / "report.md").write_text(text + "\n", encoding="utf-8")
     print(f"\n{text}\n({time.time() - t0:.0f} s)")
 
