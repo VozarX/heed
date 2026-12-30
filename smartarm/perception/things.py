@@ -47,6 +47,7 @@ class Known:
 
 class Sight(GenericLocator):
     _allowed = None              # {(outline, thing): may it be that one?} during a look, by where it lies (`_allow`)
+    hidden = None                # (name) -> estimate of a thing that is in a container and so not on the table, or None
 
     def __init__(self, world, eyes, real_depth=None, reserved=(), camera: str = "overhead", on_look=None):
         super().__init__(world, camera=camera, outliner=eyes, real_depth=real_depth, use_reference=False, by_label=True)
@@ -57,6 +58,7 @@ class Sight(GenericLocator):
         self._last = None
         self.handled, self.gripping = None, (lambda: False)      # what the arm last reached for, and whether the fingers are kept apart by something now
         self.believed: dict[str, str] = {}                       # thing -> the container it was put in (shared with WorldModel)
+        self.as_seen: dict = {}                                  # thing -> its shape when it last stood on the table: in a container it is measured badly
 
         self.closed = False                                      # True during a command: nothing new can come to the table, so what looks new is something known
 
@@ -90,6 +92,7 @@ class Sight(GenericLocator):
     def forget(self) -> None:
         """A new table: no thing on it is known."""
         self.known.clear()
+        self.as_seen.clear()
         self.believed.clear()
         self.stale, self._last, self.closed, self.handled = True, None, False, None
 
@@ -150,7 +153,9 @@ class Sight(GenericLocator):
     def __call__(self, name: str):
         _, cands, disc = self._discover()
         c = next((c for c in cands if c.label == name and name != "unknown"), None)
-        return None if c is None else estimate_from_candidate(name, c, disc.plane)
+        if c is not None:
+            return estimate_from_candidate(name, c, disc.plane)
+        return None if self.hidden is None else self.hidden(name)
 
     # ---- what the skills ask --------------------------------------------------------------------------------------------
     def names(self) -> list[str]:
@@ -247,6 +252,8 @@ class Sight(GenericLocator):
                 k = Known(self._new_id(said), said, xy, colour, extent, float(e.resting_z))
                 self.known[k.id] = k
             k.xy, k.colour, k.seen = xy, colour, True
+            if not box:
+                self.as_seen[k.id] = e
             if abs(np.log(extent / max(k.extent, 1e-3))) > 0.5:      # it lies down now, or stands up
                 k.extent, k.rest_z = extent, float(e.resting_z)
             if said != "thing":

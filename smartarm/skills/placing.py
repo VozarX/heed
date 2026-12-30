@@ -163,7 +163,7 @@ class PlacingMixin:
         for dx in np.arange(-0.40, 0.401, 0.02):
             for dy in np.arange(-0.40, 0.401, 0.02):
                 xy = here + np.array([dx, dy])
-                if away is not None and np.linalg.norm(xy - away[0]) < away[1]:
+                if away is not None and np.linalg.norm(xy - away[0]) < away[1] or not self.in_reach(xy):
                     continue
                 gap = self._free_gap(xy, own, others)
                 if gap >= self.spot_margin:
@@ -182,7 +182,13 @@ class PlacingMixin:
         return err
 
     def _place_on_table(self, args: dict, held, pre: dict, t0: float) -> SkillResult:
-        err = self._set_down(args, held, pre, t0)
+        near = away = None
+        if self.origin is not None:                           # it came out of a container: set it down beside that one, not under the hand at rest
+            for k in self.world.containers.values():
+                r = float(k.get("inner_radius") or np.hypot(*k["inner_half"]))
+                if np.linalg.norm(self.origin - k["center"]) < r:
+                    near, away = np.asarray(k["center"], float), (np.asarray(k["center"], float), r + self._size(held.name)["_extent"] + 0.02)
+        err = self._set_down(args, held, pre, t0, near, away)
         if err:
             return err
         rel = f"on({held.name}, {FIXED_OBJECT_TARGET})"
@@ -287,8 +293,14 @@ class PlacingMixin:
             region = args["region"]
             if region not in self.world.regions:
                 return SkillResult.fail("place_at", args, FailureCode.ERROR, Status.ABORTED, pre=pre, visual_diff=f"unknown region {region}")
-            spots = self._region_spots(region, own, others)
             where = f"the {region}"
+            if region.startswith("where_"):                   # where it was before: that very spot, or the nearest free one
+                x0, x1, y0, y1 = self.world.regions[region]
+                centre = np.array([(x0 + x1) / 2, (y0 + y1) / 2])
+                spots = self._table_spots(name, near=centre)
+                where = "its old place"
+            else:
+                spots = self._region_spots(region, own, others)
         else:
             return SkillResult.fail("place_at", args, FailureCode.ERROR, Status.ABORTED, pre=pre, visual_diff='place_at needs "region" or "align"')
         if not spots:
@@ -303,6 +315,12 @@ class PlacingMixin:
                 break
         if err:
             return err
+        if args.get("region", "").startswith("where_"):
+            x0, x1, y0, y1 = self.world.regions[args["region"]]
+            far = float(np.linalg.norm(spot - [(x0 + x1) / 2, (y0 + y1) / 2]))
+            if far > 0.025:                                   # something stands there now: say so, and count the spot beside it as the place
+                self.notes.append(f"The old place of the {name.replace('_', ' ')} was taken, so I put it {100 * far:.0f} cm beside it.")
+                self.world.regions[args["region"]] = (min(x0, spot[0] - 0.035), max(x1, spot[0] + 0.035), min(y0, spot[1] - 0.035), max(y1, spot[1] + 0.035))
         if self.world_model is not None:
             self.recover({})
         ok = self._at_spot(name, spot, args)

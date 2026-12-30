@@ -35,6 +35,8 @@ class SceneDescription:
     fixtures: tuple = ()           # things with an open/closed state (drawer, lid)
     lost: tuple = ()               # known things that are in no picture and in no container
     unknown: int = 0               # objects the camera sees but cannot name
+    history: tuple = ()            # the last moves, as lines (perception/memory.py)
+    old_places: dict = field(default_factory=dict)     # region name -> words: where a thing stood before it was moved
     steps: tuple = (0.16, 0.30)    # see _where
 
     @property
@@ -49,12 +51,16 @@ class SceneDescription:
             inside = [t.name for t in self.things if t.inside == c]
             where = f" ({_where(self.containers[c], self.steps)})" if self.containers[c] is not None else ""
             lines.append(f"Container {c}{where}: " + (", ".join(inside) if inside else "empty"))
-        if self.regions:
-            lines.append("Regions: " + ", ".join(self.regions))
+        if regions := [r for r in self.regions if not r.startswith("where_")]:
+            lines.append("Regions: " + ", ".join(regions))
+        if self.old_places:
+            lines.append("Places things stood before you moved them (each is a region for in_region): " + "; ".join(f"{r} ({w})" for r, w in self.old_places.items()))
+        if self.history:
+            lines.append("What has been moved so far, oldest first:\n" + "\n".join(f"  {h}" for h in self.history))
         if self.fixtures:
             lines.append("Things that open and close: " + ", ".join(self.fixtures))
         if self.lost:
-            lines.append("Out of sight (they were on the table before; HEED cannot find them now, so leave them out of the goal and say so): " + ", ".join(self.lost))
+            lines.append("Out of sight (they were seen before; HEED cannot find them now, so leave them out of the goal and say so): " + ", ".join(self.lost))
         if self.unknown:
             lines.append(f"Unnamed objects the camera sees but cannot identify: {self.unknown} (they cannot be used in a goal)")
         return "\n".join(lines)
@@ -84,7 +90,7 @@ class SceneDescription:
                     continue
                 if c.label and c.label != "unknown":
                     things.append(Thing(c.label, None, container, c.label in flat))
-                else:
+                elif container not in put.values():       # else: most likely what was put there, seen from above
                     unknown += 1
         named = {t.name for t in things}
         lost = tuple(k for k in getattr(model.locator, "known", {}) if k not in named) if getattr(model, "believed", None) is not None else ()

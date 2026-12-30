@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 
 from ..perception.things import words
-from ..skills.make_room import _listed, may_move
+from ..skills.make_room import CONFIGS, _listed, _spaced, may_move
 
 PEOPLE = {"person", "hand", "finger", "foot", "face", "man", "woman", "child", "baby", "people"}
 YES = re.compile(r"(yes|yeah|yep|yup|sure|ok|okay|please do|go ahead|do it)\b")
@@ -19,6 +19,13 @@ TRASH = ("bin", "trash", "trash_can")
 
 def readable(name: str) -> str:
     return name.replace("_", " ")
+
+
+def _which(names: str) -> str:
+    """The line of the personal list that these names fall under, as words."""
+    lines = [x.strip() for x in (CONFIGS / "personal_items.txt").read_text(encoding="utf-8").splitlines() if x.strip() and x.strip()[0] not in "#!"]
+    hit = next((x for x in lines if _spaced(x) in _spaced(names)), "one of those things")
+    return hit if hit == "one of those things" or hit.endswith("s") else f"{'an' if hit[0] in 'aeiou' else 'a'} {hit}"
 
 
 class Guard:
@@ -31,6 +38,24 @@ class Guard:
         """Everything this thing has been called."""
         k = self.sight.known.get(obj) if self.sight is not None else None
         return " ".join([readable(obj), *(sorted(k.also | {k.said}) if k is not None else [])])
+
+    def sort(self, goal, sentence: str):
+        """(the goal that may run or None, what to tell the person). A personal thing is left out and said why; the rest is still done. With a person or a
+        living thing concerned nothing is done."""
+        kept, notes = goal, []
+        for r in goal.relations:
+            why = self(type(goal)((r,), (), goal.hints), sentence)
+            if not why:
+                continue
+            if "looks personal" not in why:
+                return None, why
+            kept = kept.without(r)
+            notes.append(why)
+        if not kept.relations:
+            return None, " ".join(dict.fromkeys(notes))
+        if len(kept.relations) == len(goal.relations):
+            return goal, ""
+        return kept, " ".join(dict.fromkeys(n.replace("Do you really want me to move it?", "I left it where it is; tell me if I should move it.") for n in notes))
 
     def __call__(self, goal, sentence: str) -> str:
         """'' when the goal is allowed, else what to tell the person."""
@@ -48,9 +73,10 @@ class Guard:
                 if not may_move(names):
                     return f"I never move living things, so I will leave the {readable(obj)} alone."
                 if _listed(names, "personal_items.txt"):
+                    because = f" (I think it may be {_which(names)}, which is on your personal list)"
                     if r.rel == "inside" and r.to in self.trash:
-                        return f"The {readable(obj)} looks personal, so I will not throw it away."
+                        return f"The {readable(obj)} looks personal{because}, so I will not throw it away."
                     if not words(names) & named and obj != yes and table != [obj]:       # the only thing on the table cannot be mistaken for another
                         self.asked = obj
-                        return f"The {readable(obj)} looks personal. Do you really want me to move it?"
+                        return f"The {readable(obj)} looks personal{because}. Do you really want me to move it?"
         return ""

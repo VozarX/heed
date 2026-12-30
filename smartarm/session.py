@@ -49,6 +49,9 @@ class Session:
         the simulator, for evaluation only. now(): simulated time in seconds. after_stop(): called after a Stop (send the arm home).
         guard(goal, sentence) -> '' or why not (core/guard.py): asked for every goal, also after a replan. fresh(): called before every plan (look at the table again)."""
         self.guard, self.fresh = guard, fresh
+        self.after_run = None     # after_run(sentence) -> sentences to add to the reply (the diary is written, the skills say what else they did)
+        self._left = ""           # what the guard left out of this command
+        self.on_stopped = None    # on_stopped(sentence): a command was cut off, what was moved is still HEED's doing
         self.planner = client_or_planner if isinstance(client_or_planner, Planner) else Planner(client_or_planner, repairs=repairs)
         self.ex, self.scene_fn, self.truth_fn, self.now = executive, scene_fn, truth_fn, now
         self.positions_fn, self.order = positions_fn, order      # 2.8: which ready relation first (needs positions); order="naive" keeps the planner's order
@@ -75,12 +78,24 @@ class Session:
             out.question = bool(plan.say) and not plan.problems
             out.reply = plan.say or "Sorry, I could not turn that into something I can do."
             self.log.append(out)
-        elif self.guard is not None and (why := self.guard(plan.goal, sentence)):
-            plan.goal, out.reply, out.question = None, why, why.endswith("?")
+        elif self.guard is not None and self._sorted(plan, sentence):
+            why = self._left
+            self._left = ""
+            out.reply, out.question = why, why.endswith("?")
             if self.history:                                  # the model must know that its plan was not carried out, or a "yes" means nothing to it
                 self.history[-1] = ("assistant", __import__("json").dumps({"say": why, "goal": []}))
             self.log.append(out)
         return plan, out
+
+    def _sorted(self, plan, sentence: str) -> bool:
+        """Apply the guard. True: nothing may run (`_left` says why). Else what it left out is kept for the reply."""
+        if hasattr(self.guard, "sort"):
+            kept, why = self.guard.sort(plan.goal, sentence)
+        else:
+            why = self.guard(plan.goal, sentence)
+            kept = None if why else plan.goal
+        plan.goal, self._left = kept, why
+        return kept is None
 
     def execute(self, plan, out: Outcome, approve=None) -> Outcome:
         """Run `plan.goal`. approve(plan) -> bool is asked once the plan is known and before anything moves; False cancels."""
@@ -121,6 +136,8 @@ class Session:
         except Stopped:
             if self.after_stop is not None:
                 self.after_stop()
+            if self.on_stopped is not None:
+                self.on_stopped(sentence)
             out.reply, out.stopped, out.goal = "Stopped.", True, goal.to_dict()
             out.seconds += self.now() - t0
             self.log.append(out)
@@ -134,6 +151,9 @@ class Session:
         if self.truth_fn is not None:
             out.truth = self.truth_fn(rep.goal)
         out.reply = self._reply(rep, rp)
+        more = [self._left, *(self.after_run(sentence) if self.after_run else [])]
+        self._left = ""
+        out.reply = " ".join([out.reply, *(m for m in more if m)])
         self.log.append(out)
         return out
 

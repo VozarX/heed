@@ -11,6 +11,8 @@ object's pose, size or the simulator's contact state. `SimOracleNamer` is a stan
 """
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 from scipy import ndimage
 
@@ -61,6 +63,9 @@ class WorldModel:
         self.at: dict[str, np.ndarray] = {}         # container -> (x, y) of every pixel, for `level`
         self.believed: dict[str, str] | None = None  # object -> the container it was put in, until the camera shows otherwise (None: go by each picture alone)
         self.new_eyes = False                       # a new command: a person may have emptied a container meanwhile
+        self.spot: dict[str, np.ndarray] = {}       # object in a container -> (x, y) where it was last seen there, or let go
+        self.seq: dict[str, int] = {}               # object in a container -> when it went in (what came later may lie on top)
+        self.dropped: np.ndarray | None = None      # where the hand let go the last time
         self.filled: dict[str, tuple] = {}          # placed object -> (container, how full it was then)
         self.rise: dict[str, tuple] = {}            # placed object -> (container, pixels that rose when it went in, their height before)
 
@@ -126,19 +131,83 @@ class WorldModel:
         seen = {c.label for cs in contents.values() for c in cs}
         for box, was in full.items():
             if was > 0 and self._volume(box) < 0.6 * was:
-                for o in [o for o, k in self.believed.items() if k == box and o not in seen]:
+                for o in [o for o, k in self.believed.items() if k == box and o not in seen and self._bare(o, box)]:
                     del self.believed[o]
+        for box, cs in contents.items():
+            for c in cs:
+                if c.label and self.believed.get(c.label) == box:
+                    self.spot[c.label] = np.asarray(c.centroid[:2], float)
         if self.new_eyes or self.scans <= 1:                     # during a command only the arm puts things into containers
             for box, cs in contents.items():
                 for c in cs:
                     if c.label and c.label != "unknown":
                         self.believed.setdefault(c.label, box)
+                        self.spot.setdefault(c.label, np.asarray(c.centroid[:2], float))
         self.new_eyes = False
+
+    def _bare(self, obj: str, container: str) -> bool:
+        """Is there nothing where the thing was put? (The fill of a container alone is too unsure with a real camera's noise: Dec 30, it halved with nothing taken out.)"""
+        spot, at = getattr(self, "spot", {}).get(obj), getattr(self, "at", {}).get(container)
+        if spot is None or at is None:
+            return True
+        h = self.level[container][np.hypot(at[..., 0] - spot[0], at[..., 1] - spot[1]) < 0.022]
+        h = h[np.isfinite(h)]
+        return len(h) < 5 or float(np.mean(h > self.world.containers[container]["floor_z"] + 0.008)) < 0.2
 
     def taken(self, obj: str) -> None:
         """The arm holds it: it is in no container."""
         if self.believed is not None:
             self.believed.pop(obj, None)
+
+    # ---- finding a thing inside a container again ------------------------------------------------------------------------
+    def _colour(self, frame, c, obj: str) -> float:
+        k = getattr(self.locator, "known", {}).get(obj)
+        return 1.0 if k is None else float(np.abs(frame.rgb[c.mask].mean(0) / 255.0 - k.colour).max())
+
+    def find_in(self, obj: str, container: str):
+        """The cluster in the container that is this object, or None (it lies under something, or nobody can make it out). By its name, else by colour, and
+        the nearer to where it was put the better."""
+        frame, _table, contents = self.snapshot()
+        spot = self.spot.get(obj)
+        far = lambda c: 0.0 if spot is None else float(np.linalg.norm(c.centroid[:2] - spot))
+        named = [c for c in contents[container] if c.label == obj]
+        if named:
+            return min(named, key=far)
+        others = {o for o, k in (self.believed or {}).items() if k == container and o != obj}
+        like = [(self._colour(frame, c, obj), far(c), i, c) for i, c in enumerate(contents[container]) if c.label not in others]
+        like = [v for v in like if v[0] < 0.12 or v[0] < 0.25 and v[1] < 0.035]
+        return min(like, key=lambda v: v[0] + 2 * v[1])[3] if like else None
+
+    def cover_of(self, obj: str, container: str, tried=()):
+        """(cluster, name) of what lies over the place where the object was put: the highest thing there. None: nothing is there."""
+        _frame, _table, contents = self.snapshot()
+        spot = self.spot.get(obj, np.asarray(self.world.containers[container]["center"], float))
+        reach = 0.035 + float(getattr(self.locator, "size", lambda _n: {"_extent": 0.03})(obj)["_extent"])
+        over = [c for c in contents[container] if np.linalg.norm(c.points[:, :2] - spot, axis=1).min() < reach]
+        over = [c for c in over if not any(np.linalg.norm(c.centroid[:2] - p) < 0.02 for p in tried)]
+        if not over:
+            return None
+        c = max(over, key=lambda c: c.top_z)
+        name = c.label if c.label and c.label != "unknown" else None
+        if name is None:                                        # no name from the picture: the thing that went in there after this one
+            later = [o for o, k in (self.believed or {}).items() if k == container and o != obj and self.seq.get(o, 0) >= self.seq.get(obj, 0)]
+            name = min(later, key=lambda o: float(np.linalg.norm(c.centroid[:2] - self.spot.get(o, spot))), default=None)
+        return c, name or "covering_thing"
+
+    def inside_estimate(self, obj: str):
+        """Where to reach for a thing that is in a container: as it is seen there, else where it was put. None: it is not in one."""
+        from .locator import ObjectEstimate, estimate_from_candidate
+        box = (self.believed or {}).get(obj)
+        if box is None:
+            return None
+        c = self.find_in(obj, box)
+        if c is not None:
+            now, was = estimate_from_candidate(obj, c, self.locator.last_plane), getattr(self.locator, "as_seen", {}).get(obj)
+            return now if was is None else replace(now, kind=was.kind, half_width=was.half_width, half_length=was.half_length, half_height=was.half_height, fill=was.fill)
+        k = self.world.containers[box]
+        size = self.locator.size(obj)
+        xy = self.spot.get(obj, np.asarray(k["center"], float))
+        return ObjectEstimate(obj, np.array([*xy, k["floor_z"] + size["_rest_z"]]), 0.0, "generic", size["_rest_z"], size["_rest_z"], 0.7 * size["_extent"], 0.7 * size["_extent"])
 
     def _over(self, c, container: str) -> bool:
         """Is this table candidate's centre inside the container's rim footprint? (a piece that leans over the wall leaves
@@ -232,6 +301,9 @@ class WorldModel:
         self._snap = None
         if self.believed is not None:                            # let go over the opening and seen nowhere else: it is inside, also when nobody can make it out there
             self.believed[obj] = container
+            self.seq[obj] = 1 + max(self.seq.values(), default=0)
+            if self.dropped is not None:
+                self.spot[obj], self.dropped = np.asarray(self.dropped, float), None
             self.snapshot()
             return self.believed.get(obj) == container
         self.snapshot()

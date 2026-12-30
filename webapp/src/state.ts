@@ -43,7 +43,7 @@ export function relationText(r: Relation): string {
   const o = plain(r.obj), to = plain(r.to);
   if (r.rel === "inside") return big(`${o} into the ${to}`);
   if (r.rel === "on") return big(`${o} onto the ${to}`);
-  if (r.rel === "in_region") return big(`${o} to the ${to}`);
+  if (r.rel === "in_region") return r.to.startsWith("where_") ? big(`${o} back where it was`) : big(`${o} to the ${to}`);
   if (r.rel === "aligned") return `Line up ${list(r.objs.map(plain))}`;
   return big(`${o || r.key}`);
 }
@@ -141,7 +141,7 @@ export function reduce(s: State, ev: Ev): State {
       if (ev.name.startsWith("place")) n = { ...check(s, "place", ok ? "ok" : "bad", ok ? "It is where it should be" : r.visual_diff || "It is not where it should be"), title: ok ? "That worked" : "That did not work" };
       if (ev.name === "make_room") n = check(s, "room", ok ? "ok" : "bad", ok ? big(r.visual_diff || "made room") : "Could not make room");
       if (ev.name !== "recover") n = at(n, "verdict");
-      const name = `${ev.name.replaceAll("_", " ")}(${Object.values(ev.args ?? {}).map((v: any) => (v?.objs ? `place ${v.index + 1} of a row of ${v.objs.length}` : plain(String(v)))).join(", ")})`;
+      const name = `${ev.name.replaceAll("_", " ")}(${Object.values(ev.args ?? {}).map((v: any) => (v?.objs ? `place ${v.index + 1} of a row of ${v.objs.length}` : String(v).startsWith("where_") ? "back where it was" : plain(String(v)))).join(", ")})`;
       return add(n, ev, `${name}: ${ok ? "worked" : r.failure_code}${r.visual_diff ? ". " + big(plain(r.visual_diff)) : ""}`, ok ? "plain" : "bad", JSON.stringify(r, null, 1));
     }
     case "replan":

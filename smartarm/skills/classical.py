@@ -11,7 +11,7 @@ import mujoco
 import numpy as np
 
 from smartarm.core import FailureCode, SkillResult, Status
-from smartarm.skills.make_room import MakeRoomMixin
+from smartarm.skills.make_room import MakeRoomMixin, may_move
 from smartarm.skills.placing import PlacingMixin
 from smartarm.skills.push import PushMixin
 from smartarm.kinematics import ArmKinematics
@@ -43,6 +43,8 @@ class ClassicalSkills(PlacingMixin, PushMixin, MakeRoomMixin):
     ):
         self.arm = arm
         self.world = arm.world
+        self.dug: list = []                                   # (thing, container): lifted out to reach something below it
+        self.notes: list = []                                 # sentences for the person, said with the reply
         self.kin = ArmKinematics.from_cfg(arm.world.model, arm.cfg)
         gc = arm.cfg["arm"].get("grasp") or {}
         self.grasp_cfg = gc
@@ -402,10 +404,98 @@ class ClassicalSkills(PlacingMixin, PushMixin, MakeRoomMixin):
     # ---- skills -----------------------------------------------------------------------
     def pick(self, args: dict) -> SkillResult:
         self.held_off, self.held_up, self.origin = np.zeros(2), 0.0, None
-        r = self._pick(args)
+        model = self.world_model
+        box = (getattr(model, "believed", None) or {}).get(args["object"])
+        r = self._pick_from(args, box) if box is not None and args["object"] not in self._names() else self._pick(args)
         if r.succeeded and self.world_model is not None:
             self.world_model.taken(args["object"])
         return r
+
+    # ---- out of a container ------------------------------------------------------------------------------------------
+    def _pick_contained(self, name: str, find) -> SkillResult:
+        """The depth grasp finder on what the camera sees in the container; the thing taken as one box only where that finds no grip."""
+        if self.depth_pick:
+            r = self._pick_by_depth(name, {"object": name}, find=find)
+            if r is not None and r.succeeded:
+                return r
+            self.recover({})
+        got = find()
+        if got is None:
+            return SkillResult.fail("pick", {"object": name}, FailureCode.GRASP_MISSED, visual_diff=f"{name} was not lifted")
+        kept = self._plan_locate
+        self._plan_locate = lambda _n: got[1]
+        try:
+            return self._pick_as_box({"object": name})
+        finally:
+            self._plan_locate = kept
+
+    def _pick_from(self, args: dict, box: str, covers: int = 3) -> SkillResult:
+        """Take something out of a container. What lies on it is lifted out to the table first (noted in `dug`, to go back afterwards)."""
+        from smartarm.perception.locator import estimate_from_candidate
+        name, model, t0 = args["object"], self.world_model, self.world.data.time
+        tried: list = []
+        fail = lambda why, code=FailureCode.NOT_DETECTED: SkillResult.fail("pick", args, code, visual_diff=why, duration=self.world.data.time - t0)  # noqa: E731
+        for _ in range(covers + 1):
+            self.recover({})
+            if name in self._names():                          # it has come out (with what was lifted off it, or it was that)
+                return self._pick(args)
+            _, table, _ = model.snapshot()
+            self.over_all = max((float(c.top_z) for c in table), default=0.0) + 0.025      # come out above everything that stands on the table
+            if model.find_in(name, box) is not None:
+                def find(name=name):
+                    c = model.find_in(name, box)
+                    return None if c is None else (c, model.inside_estimate(name))
+                r = self._pick_contained(name, find)
+                r.args = args
+                if r.succeeded:
+                    r.visual_diff = f"{name} is out of the {box}"
+                return r
+            cover = model.cover_of(name, box, tried)
+            if cover is None:
+                return fail(f"I put {name} into the {box} but cannot find it there")
+            if len(tried) >= covers:
+                break
+            c, other = cover
+            tried.append(np.asarray(c.centroid[:2], float))
+            if not may_move(other):
+                return fail(f"{name} lies under {other}, which I do not move", FailureCode.COLLISION)
+            if not self._lift_out(other, c, box, target=name):
+                return fail(f"{name} lies under {other}, which I could not lift out of the {box}", FailureCode.COLLISION)
+        return fail(f"{name} is still under other things in the {box}", FailureCode.COLLISION)
+
+    def _lift_out(self, name: str, cover, box: str, target: str) -> bool:
+        """Lift a covering thing out of the container and set it down on the table beside it."""
+        from smartarm.perception.locator import estimate_from_candidate
+        model, where = self.world_model, np.asarray(cover.centroid[:2], float)
+
+        def find():
+            _f, _t, contents = model.snapshot()
+            c = min(contents[box], key=lambda c: np.linalg.norm(c.centroid[:2] - where), default=None)
+            if c is None or np.linalg.norm(c.centroid[:2] - where) > 0.025:
+                return None
+            return c, estimate_from_candidate(name, c, model.locator.last_plane)
+        was = dict(model.believed)
+        self.recover({})
+        before = set(self._names())
+        if not self._pick_contained(name, find).succeeded:
+            return False
+        k = self.world.containers[box]
+        centre = np.asarray(k["center"], float)
+        off = float(k.get("inner_radius") or np.hypot(*k["inner_half"])) + self._size(name)["_extent"] + 0.02
+        held, pre, slipped = self._held_ready({"object": name}, "make_room")
+        if slipped or self._set_down({"object": name}, held, pre, self.world.data.time, near=centre, away=(centre, off)) is not None:
+            return False
+        self.recover({})
+        out = set(self._names()) - before                     # what really came out, whatever it was called in there
+        for n in out:
+            model.taken(n)
+            if n != target:
+                self.dug.append((n, box))
+        if name not in out and name != target and name in was:        # something else came up under that name: what it was called is still where it was
+            model.believed[name] = was[name]
+        if not out:
+            self.notes.append(f"I lifted something out of the {box} and set it down beside it.")
+        return True
 
     def _pick(self, args: dict) -> SkillResult:
         name = args["object"]
@@ -434,9 +524,9 @@ class ClassicalSkills(PlacingMixin, PushMixin, MakeRoomMixin):
         d, i = min(near, default=(1.0, 0))
         return None if d > 0.02 else (cands[i].mask, frame, disc)
 
-    def _pick_by_depth(self, name: str, args: dict, tries: int = 3) -> SkillResult | None:
+    def _pick_by_depth(self, name: str, args: dict, tries: int = 3, find=None) -> SkillResult | None:
         """Pick with the depth grasp finder and the grip check. None: it has nothing to offer here (the object lies in a container, or the depth picture shows
-        nothing to grasp), so the old way is tried."""
+        nothing to grasp), so the old way is tried. find() -> (cluster, estimate) or None: for a thing inside a container."""
         from smartarm.skills.depth_grasp import CheckedPick
         arm, t0 = self.arm, self.world.data.time
         looker = self._eyes()
@@ -451,6 +541,16 @@ class ClassicalSkills(PlacingMixin, PushMixin, MakeRoomMixin):
             return frame, disc, cands
 
         def locate(_name):
+            if find is not None:
+                _frame, disc, _cands = look()
+                got = find()
+                if got is None:
+                    return None
+                c, est = got
+                first.setdefault("est", est)
+                self.origin = np.asarray(est.position[:2], float)
+                first.update(now=est, frame=_frame, cands=[c])
+                return c.mask, _frame, disc
             est = self.plan_locate(name)
             if est is None or self._floor_under(est.position[:2]) > 0:
                 return None
@@ -719,6 +819,7 @@ class ClassicalSkills(PlacingMixin, PushMixin, MakeRoomMixin):
         self.held = None
         arm.wait(0.3)
         if self.world_model is not None:                      # camera only: fold the arm out of the view, look into the container
+            self.world_model.dropped = np.asarray(spot, float)
             self.recover({})
             inside = self.world_model.confirm_placed(name, container)
         else:

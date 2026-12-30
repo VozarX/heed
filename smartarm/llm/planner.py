@@ -37,10 +37,12 @@ Rules:
 - "Tidy the table" means: fruit and other food goes in the bowl, blocks and rubbish go in the bin. Include EVERY such object that is on the table (not already in its container). Leave out what is neither, name each thing you leave out in "say", and ask where it should go.
 - "say" is spoken aloud BEFORE the arm moves: one short sentence that says what you are going to do, and names anything you are leaving out.
 - The scene below is what the camera sees NOW. It wins over everything said earlier: an object listed on the table is on the table, even if you put it in a container before.
-- You only know the table as it is NOW and what was said in this conversation. You do not know where things were earlier, so you cannot put something "back where it was"; say so, or ask which region the person means (left_half, right_half, ...).
+- "Put it back where it was" / "put them back where they were": if the thing stood on the table, use in_region with its region "where_<name>_was" listed in the scene; if the list of moves shows it came out of a container, use inside that container. If neither is listed, say you did not see where it was and ask which region the person means.
+- "Undo" / "undo that": reverse the moves of the last command in the list of moves, in the same way.
+- "What did you move?" and the like: answer in "say" from the list of moves, with an empty goal. Do not invent moves that are not listed.
 - If the request is unclear, impossible with these relations, or about things not on the table, return "goal": [] and use "say" to ask one short question or give the reason.
 - If a relation is marked "no skill for this yet", still write it (the robot will report it cleanly) and tell the person plainly that it cannot do that yet. Never say that about the other relations: pick, place, place_on, place_at and push_to all exist.
-- The arm can take an object out of a container again. Do it when the person asks for it, or when something got into a container by mistake.
+- The arm can take an object out of a container again, also when other things lie on it (it moves them out of the way and puts them back). Do it when the person asks for it, or when something got into a container by mistake. An object listed in a container can be used in a goal even though the camera may not see it.
 
 Scene:
 %(scene)s

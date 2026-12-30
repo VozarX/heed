@@ -71,6 +71,7 @@ class Executive:
         # step is tried again even when its failure code is not retryable on its own. Add skills here as
         # the library grows (re-detect, re-grasp, ...); missing skills are simply skipped.
         self.precheck = None      # precheck(relation) -> a failed SkillResult when it is pointless to begin, else None
+        self.afterwards = None    # afterwards(goal) -> relations to put right after the goal (what was lifted out to reach something)
         self.recoveries = dict(recoveries) if recoveries is not None else {FailureCode.COLLISION: ("make_room", "nudge")}
 
     def _emit(self, kind: str, **fields) -> None:
@@ -255,6 +256,10 @@ class Executive:
             else:
                 last_failures = failures
                 gave_up.add(pending[0])
+        for r in self.afterwards(goal) if self.afterwards else []:
+            self._emit("relation", key=r.key(), state="running")
+            ok, _ = self._achieve(r, report)
+            self._emit("relation", key=r.key(), state="met" if ok else "failed")
         report.unmet = [r for r in goal.relations if not self.state.holds(r)[0]]
         report.success = not report.unmet
         put_right = {r.obj for r in goal.relations if r.obj and r not in report.unmet}

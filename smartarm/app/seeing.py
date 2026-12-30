@@ -116,6 +116,9 @@ def seeing_stack(objects: str | None = None, seed: int = 9600, provider: str | N
     """Called on the worker thread. real: depth with a RealSense's errors. client: another planner model (tests)."""
     from ..config import load_config
     from ..core import Dossier, Executive, check_truth
+    from ..core.relations import Relation
+    from ..llm.scene import _where
+    from ..perception.memory import Diary
     from ..core.guard import Guard
     from ..core.results import FailureCode, SkillResult
     from ..hardware.sim_arm import SimArm
@@ -164,6 +167,8 @@ def seeing_stack(objects: str | None = None, seed: int = 9600, provider: str | N
         return SkillResult.fail("place", {"object": rel.obj, "container": rel.to}, FailureCode.CONTAINER_FULL, visual_diff=f"the {rel.to} is full: {rel.obj} would lie above its rim and fall out",
                                 retry_suggestion=f"another container for {rel.obj}, or take something out of the {rel.to} first")
     ex.precheck = precheck
+    diary = Diary()
+    cut_off: list = []
     who: dict[str, str] = {}                                                  # HEED's name -> the simulator's, for the verdict that is only shown
 
     def on_look(s):
@@ -191,8 +196,14 @@ def seeing_stack(objects: str | None = None, seed: int = 9600, provider: str | N
         world.step(0.5)
         sight.forget()
         who.clear()
-        for d in (model.placed, model.filled, model.rise, model.level, model.area, model.top, model.xy, model.stack):
+        for d in (model.placed, model.filled, model.rise, model.level, model.area, model.top, model.xy, model.stack, model.spot, model.seq):
             d.clear()
+        diary.clear()
+        cut_off.clear()
+        sk.dug.clear()
+        sk.notes.clear()
+        for r in [r for r in world.regions if r.startswith("where_")]:
+            del world.regions[r]
         model._snap = None
         sk.recover({})
 
@@ -252,8 +263,68 @@ def seeing_stack(objects: str | None = None, seed: int = 9600, provider: str | N
             if k != "recover":
                 ex.skills[k] = told(ex.skills[k], k)
 
-    session = Session(client, ex, scene_fn, truth_fn, now=lambda: world.data.time, positions_fn=lambda: {k: tuple(v) for k, v in model.xy.items()}, order=order,
-                      after_stop=arm.stop, guard=Guard(sight), fresh=fresh)
+    sight.hidden = model.inside_estimate
+
+    def state():
+        """{name: (place, (x, y))} of what the camera knows now, for the diary."""
+        _, table, _ = model.snapshot()
+        out = {c.label: ("table", (float(c.centroid[0]), float(c.centroid[1]))) for c in table if c.label and c.label != "unknown"}
+        out.update({o: (box, None) for o, box in model.believed.items()})
+        return out
+
+    def words(place, xy):
+        if place != "table":
+            return f"the {place}"
+        where = _where(xy, (0.38, 0.52))
+        return f"the table ({where})"
+
+    def old_places(now):
+        for r in [r for r in world.regions if r.startswith("where_")]:
+            del world.regions[r]
+        out = {}
+        for name, (n, xy) in diary.old_places(now).items():
+            region = f"where_{name}_was"
+            world.regions[region] = (xy[0] - 0.035, xy[0] + 0.035, xy[1] - 0.035, xy[1] + 0.035)
+            out[region] = f"{name} stood there, {_where(xy, (0.38, 0.52))}, before command {n}"
+        return out
+
+    def scene_with_memory():
+        now = state()
+        old = old_places(now)
+        d = scene_fn()
+        d.history, d.old_places = tuple(diary.lines(words)), old
+        return d
+
+    def fresh_with_memory():
+        fresh()
+        sk.dug.clear()
+        sk.notes.clear()
+        now = state()
+        if cut_off:                                           # stopped half way: what has moved since is HEED's doing
+            diary.ended(now, cut_off.pop())
+            cut_off.clear()
+        diary.began(now)
+
+    def after_run(sentence):
+        now = state()
+        for n, box in sk.dug:                                  # said only as far as the camera confirms it
+            back = now.get(n, ("",))[0] == box
+            sk.notes.append(f"I lifted the {n.replace('_', ' ')} out of the {box} to get at what was under it" + (", and put it back." if back else "; it is still out."))
+        sk.dug.clear()
+        diary.ended(now, sentence)
+        notes, sk.notes = list(sk.notes), []
+        return notes
+
+    def afterwards(goal):
+        mine = {r.obj for r in goal.relations}
+        sk.dug[:] = [(n, box) for n, box in sk.dug if n not in mine]
+        return [Relation("inside", n, box) for n, box in sk.dug]
+    ex.afterwards = afterwards
+
+    session = Session(client, ex, scene_with_memory, truth_fn, now=lambda: world.data.time, positions_fn=lambda: {k: tuple(v) for k, v in model.xy.items()}, order=order,
+                      after_stop=arm.stop, guard=Guard(sight), fresh=fresh_with_memory)
+    session.after_run = after_run
+    session.on_stopped = cut_off.append
     st = Stack(session, layout, lambda: sk.recover({}), arm, views, None, None, tuple(world.containers),
                {"seed": seed, "objects": objects or "hero", "mode": "camera only", "arm": "UR5e", "eyes": "stand-in" if stub else "DeepSeek + SAM 2"}, eyes=eyes if not stub else None, attach=attach, views=views.choose)
     st.skills, st.sight, st.who = sk, sight, who
