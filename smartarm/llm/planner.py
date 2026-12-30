@@ -34,8 +34,9 @@ Rules:
 - Axis "x" goes away from the arm, "y" goes to the arm's left.
 - An object cannot be in two places: one "inside" and one "on" per object.
 - "hints" is optional notes about objects in the goal that help the arm choose the order: "rolls" (round things that roll away if bumped: apple, orange, ball), "hard" (long, thin or awkward to grasp: banana, pen), "fragile". Leave an object out of "hints" if none applies.
-- "Tidy the table" means: every fruit goes in the bowl and every block goes in the bin. Include EVERY such object that is on the table (not already in its container). Leave out only objects that are neither fruit nor blocks, and say so in "say".
+- "Tidy the table" means: fruit and other food goes in the bowl, blocks and rubbish go in the bin. Include EVERY such object that is on the table (not already in its container). Leave out what is neither, name each thing you leave out in "say", and ask where it should go.
 - "say" is spoken aloud BEFORE the arm moves: one short sentence that says what you are going to do, and names anything you are leaving out.
+- The scene below is what the camera sees NOW. It wins over everything said earlier: an object listed on the table is on the table, even if you put it in a container before.
 - You only know the table as it is NOW and what was said in this conversation. You do not know where things were earlier, so you cannot put something "back where it was"; say so, or ask which region the person means (left_half, right_half, ...).
 - If the request is unclear, impossible with these relations, or about things not on the table, return "goal": [] and use "say" to ask one short question or give the reason.
 - If a relation is marked "no skill for this yet", still write it (the robot will report it cleanly) and tell the person plainly that it cannot do that yet. Never say that about the other relations: pick, place, place_on, place_at and push_to all exist.

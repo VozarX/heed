@@ -463,6 +463,13 @@ class CheckedPick:
                 sk.hover = usual
                 sk._plan_locate = real                             # or the next try looks where the object was, and takes the neighbour that moved there
             at_lift = self._gap()
+            wide = 1000 * self.finder.chosen.width
+            if getattr(sk, "trust_fingers", False) and max(self.empty, 0.5 * wide) < at_lift < 1.1 * wide:
+                if getattr(sk, "on_step", None):
+                    sk.on_step("fingers", gap_mm=round(at_lift, 1))
+                self.log.append(dict(gap_lift=round(at_lift, 1), gap_home=round(at_lift, 1), there=None, held=True, width=round(self.finder.chosen.width, 3), score=round(self.finder.chosen.score, 2)))
+                sk.held = est
+                return dict(said=True, why="", tries=k + 1)
             with sk._carry_speed(min(0.5, getattr(sk, "_held_scale", 1.0))):
                 sk.arm.move_to_joints(sk._full(sk.home[:sk.n_ik], sk.home[sk.n_ik], False))
             sk.arm.wait(0.3)
@@ -483,5 +490,7 @@ class CheckedPick:
                 return dict(said=True, why="", tries=k + 1)
             why = "NOT_LIFTED" if there >= self.stay else "LOST"
             tried.append((here, self.finder.chosen))
+            # gone from the table, and the closed fingers feel nothing: it may ride on top of them (Dec 30: a ball did, and fell where the camera cannot see)
+            sk.unsure = bool(getattr(sk, "trust_fingers", False) and there < self.stay and self.locate(name) is None)
             sk.recover({})
         return dict(said=False, why=why, tries=len(self.log))

@@ -117,6 +117,7 @@ def seeing_stack(objects: str | None = None, seed: int = 9600, provider: str | N
     from ..config import load_config
     from ..core import Dossier, Executive, check_truth
     from ..core.guard import Guard
+    from ..core.results import FailureCode, SkillResult
     from ..hardware.sim_arm import SimArm
     from ..llm import LLMClient
     from ..llm.scene import SceneDescription
@@ -140,12 +141,29 @@ def seeing_stack(objects: str | None = None, seed: int = 9600, provider: str | N
     sight.watch(arm)
     sk = ClassicalSkills(arm, plan_locate=sight, scanner=sight, perception_only=True, depth_pick=True)
     sk.things = sight
+    sight.gripping = lambda: abs(float(arm.get_joint_targets()[-1]) - arm.gripper_open) > 0.05 and sk._gap_mm(float(arm.get_joint_state().position[-1])) > 1.2
     model = WorldModel(world, sight, look=lambda: None if sight.clear() or sk.held is not None else sk.recover({}))
     model.free_look = True
+    model.believed = sight.believed
+    sk.trust_fingers = True
+    x, y, r = 0.30, 0.45, 0.62                                                # where a row may lie: the part of the table where the arm grasps from above
+    sk.row_area = (x, 0.56, -y, y)
+    sk.in_reach = lambda xy: 0.28 <= float(np.hypot(*np.asarray(xy, float)[:2])) <= r and float(np.asarray(xy)[0]) > 0.15
     sk.world_model = model
     state = PerceptionState(model)
     skills = {k: v for k, v in sk.as_dict().items() if k != "nudge"}          # nudge was made for the SO-101 and asks the simulator; make_room pushes when it must
     ex = Executive(skills, state, dossier=Dossier(state, locate=sk.plan_locate, holding=sk.holding, reach=sk.can_reach), max_replans=replans)
+
+    def precheck(rel):
+        if rel.rel != "inside" or rel.to not in world.containers:
+            return None
+        model.snapshot()
+        _, above = model.free_spot(rel.to, sk._size(rel.obj)["_extent"])
+        if above <= sk.full_above:
+            return None
+        return SkillResult.fail("place", {"object": rel.obj, "container": rel.to}, FailureCode.CONTAINER_FULL, visual_diff=f"the {rel.to} is full: {rel.obj} would lie above its rim and fall out",
+                                retry_suggestion=f"another container for {rel.obj}, or take something out of the {rel.to} first")
+    ex.precheck = precheck
     who: dict[str, str] = {}                                                  # HEED's name -> the simulator's, for the verdict that is only shown
 
     def on_look(s):
@@ -164,7 +182,7 @@ def seeing_stack(objects: str | None = None, seed: int = 9600, provider: str | N
     def fresh():
         sk.recover({})
         sight.look_again()
-        model._snap = None
+        model._snap, model.new_eyes = None, True
 
     def layout(seed_, names_):
         if names_ and names_[0].startswith("unseen"):
@@ -173,7 +191,7 @@ def seeing_stack(objects: str | None = None, seed: int = 9600, provider: str | N
         world.step(0.5)
         sight.forget()
         who.clear()
-        for d in (model.placed, model.area, model.top, model.xy, model.stack):
+        for d in (model.placed, model.filled, model.rise, model.level, model.area, model.top, model.xy, model.stack):
             d.clear()
         model._snap = None
         sk.recover({})

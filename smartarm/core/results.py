@@ -21,6 +21,7 @@ class FailureCode(str, Enum):
     GRASP_MISSED = "GRASP_MISSED"      # gripper closed on nothing / object not held
     SLIPPED = "SLIPPED"                # object left the gripper while moving
     PLACED_OUTSIDE = "PLACED_OUTSIDE"  # released, but the object is not in the container
+    CONTAINER_FULL = "CONTAINER_FULL"  # what is inside comes up to the rim: one more thing would fall out
     COLLISION = "COLLISION"
     TIMEOUT = "TIMEOUT"
     TOO_WIDE = "TOO_WIDE"              # narrowest side is wider than the jaws open

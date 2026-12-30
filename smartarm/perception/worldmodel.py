@@ -57,6 +57,12 @@ class WorldModel:
         self.top: dict[str, float] = {}
         self.xy: dict[str, np.ndarray] = {}
         self.stack: dict[str, str] = {}
+        self.level: dict[str, np.ndarray] = {}      # container -> height above the table at every pixel inside it (nan elsewhere), in the last look
+        self.at: dict[str, np.ndarray] = {}         # container -> (x, y) of every pixel, for `level`
+        self.believed: dict[str, str] | None = None  # object -> the container it was put in, until the camera shows otherwise (None: go by each picture alone)
+        self.new_eyes = False                       # a new command: a person may have emptied a container meanwhile
+        self.filled: dict[str, tuple] = {}          # placed object -> (container, how full it was then)
+        self.rise: dict[str, tuple] = {}            # placed object -> (container, pixels that rose when it went in, their height before)
 
     # ---- looking ------------------------------------------------------------------------
     def snapshot(self):
@@ -73,7 +79,10 @@ class WorldModel:
                 self.area[c.label] = float(c.mask.sum())
                 if c.label not in self.stack and c.label not in self.stack.values():   # a merged stack is not one object's height
                     self.top[c.label], self.xy[c.label] = float(c.top_z), np.asarray(c.centroid[:2], float)
+        full = {k: self._volume(k) for k in self.level} if self.new_eyes and self.believed else {}
         contents = {name: self._contents(frame, name) for name in self.world.containers}
+        if self.believed is not None:
+            self._remember(cands, contents, full)
         self._snap, self._snap_time = (frame, cands, contents), self.world.data.time
         return self._snap
 
@@ -94,6 +103,8 @@ class WorldModel:
         else:
             inside = (np.abs(dx) < c["inner_half"][0] - m) & (np.abs(dy) < c["inner_half"][1] - m)
         self.floor_px[container] = int((inside & valid).sum())
+        self.at[container] = np.stack([np.where(valid, P[..., 0], 9.0), np.where(valid, P[..., 1], 9.0)], axis=-1)
+        self.level[container] = np.where(inside & valid & ~w.render_arm_mask(self.camera), h, np.nan)
         mask = inside & valid & (h > c["floor_z"] + 0.008) & ~w.render_arm_mask(self.camera)
         mask = ndimage.binary_opening(mask, structure=_EIGHT)
         disc = TableDiscovery.from_world(w, self.camera, use_reference=False)
@@ -102,6 +113,33 @@ class WorldModel:
         return namer(frame, cands) if namer is not None and cands else cands
 
     # ---- beliefs ------------------------------------------------------------------------
+    def _remember(self, table, contents: dict, full: dict) -> None:
+        """What was put into a container stays there until there is proof of the opposite: it is seen on the table, the arm takes it out (`taken`), or, at a new
+        command, the container has become much emptier (Dec 30: things at the bottom of the bin were forgotten as soon as something covered them)."""
+        for c in table:
+            if c.label and c.label != "unknown":
+                box = self.locator.container_of(c)
+                if box:
+                    self.believed[c.label] = box
+                else:
+                    self.believed.pop(c.label, None)
+        seen = {c.label for cs in contents.values() for c in cs}
+        for box, was in full.items():
+            if was > 0 and self._volume(box) < 0.6 * was:
+                for o in [o for o, k in self.believed.items() if k == box and o not in seen]:
+                    del self.believed[o]
+        if self.new_eyes or self.scans <= 1:                     # during a command only the arm puts things into containers
+            for box, cs in contents.items():
+                for c in cs:
+                    if c.label and c.label != "unknown":
+                        self.believed.setdefault(c.label, box)
+        self.new_eyes = False
+
+    def taken(self, obj: str) -> None:
+        """The arm holds it: it is in no container."""
+        if self.believed is not None:
+            self.believed.pop(obj, None)
+
     def _over(self, c, container: str) -> bool:
         """Is this table candidate's centre inside the container's rim footprint? (a piece that leans over the wall leaves
         pixels outside the fixture volume, which discovery reports as a table object.)"""
@@ -113,6 +151,8 @@ class WorldModel:
 
     def holds_inside(self, obj: str, container: str) -> tuple[bool, float]:
         _frame, table, contents = self.snapshot()
+        if self.believed is not None:
+            return self.believed.get(obj) == container, 0.9
         mine = [c for c in table if c.label == obj]
         if any(not any(self._over(c, k) for k in self.world.containers) for c in mine):
             return False, 1.0                                     # it is on the table
@@ -120,6 +160,8 @@ class WorldModel:
             return True, 0.8                                      # it sits over this container, leaning on the wall
         if any(c.label == obj for c in contents[container]):
             return True, 1.0                                      # seen in the container
+        if self._still_risen(obj, container) or self._still_filled(obj, container):
+            return True, 0.8                                      # nobody can name it there (dark on dark, or half covered), but the container has filled up where it went in
         mem = self.placed.get(obj)
         if mem is not None and mem[0] == container:
             need = self.mass_share * sum(a for cc, a in self.placed.values() if cc == container)
@@ -130,11 +172,74 @@ class WorldModel:
     def note_area(self, obj: str, area_px: float) -> None:
         self.area[obj] = float(area_px)
 
+    def free_spot(self, container: str, radius: float, steps: int = 9) -> tuple[np.ndarray, float]:
+        """Where in the container something of this radius would land lowest, and how far above the rim it would then stand (m; negative: below the rim).
+        The centre, unless what lies there comes close to the rim. From the last look; Dec 29, 50 tables of practice objects dropped in: see docs/app_run_dec29.md."""
+        c = self.world.containers[container]
+        centre, h, at = np.asarray(c["center"], float), self.level.get(container), self.at.get(container)
+        r = max(0.7 * radius, 0.012)
+
+        def height(xy) -> float:
+            u = h[(np.hypot(at[..., 0] - xy[0], at[..., 1] - xy[1]) < r) & np.isfinite(h)]
+            return float(np.percentile(u, 90)) - c["rim_z"] if len(u) >= 5 else np.inf
+        if h is None:
+            return centre, -c["rim_z"]
+        here = height(centre)
+        if here < -0.010 or not np.isfinite(here):
+            return centre, min(here, 0.0)
+        lim = np.full(2, max(c["inner_radius"] - r, 0.0)) if c["shape"] == "circle" else np.maximum(np.asarray(c["inner_half"], float) - r, 0.0)
+        best = (round(here / 0.005), 0.0, here, 0)
+        spots = [centre]
+        for dx in np.linspace(-1, 1, steps):
+            for dy in np.linspace(-1, 1, steps):
+                if c["shape"] == "circle" and dx * dx + dy * dy > 1.0:
+                    continue
+                spots.append(centre + np.array([dx, dy]) * lim)
+                v = height(spots[-1])
+                if np.isfinite(v):
+                    best = min(best, (round(v / 0.005), float(np.hypot(dx, dy)), v, len(spots) - 1))
+        return spots[best[3]], best[2]
+
+    def _volume(self, container: str) -> float:
+        h = self.level[container] - self.world.containers[container]["floor_z"] - 0.008
+        return float(np.nansum(np.maximum(h, 0.0)))
+
+    def _still_filled(self, obj: str, container: str) -> bool:
+        """It was seen to go in, it is nowhere on the table, and the container holds no less than then: it lies under what came later."""
+        was = self.filled.get(obj)
+        return was is not None and was[0] == container and self._volume(container) >= 0.7 * was[1]
+
+    def _still_risen(self, obj: str, container: str) -> bool:
+        was = self.rise.get(obj)
+        if was is None or was[0] != container:
+            return False
+        now = self.level[container][was[1]] - was[2]
+        return bool(np.isfinite(now).sum() > 0.3 * len(now) and np.nanmean(now > 0.006) >= 0.5)
+
+    def _note_rise(self, obj: str, container: str, before) -> None:
+        """Did the container fill up when this went in? At least 0.4 of the object's own picture must be 8 mm higher than before."""
+        self.rise.pop(obj, None)
+        if before is None:
+            return
+        up = ndimage.binary_opening(np.nan_to_num(self.level[container] - before, nan=0.0) > 0.008, structure=np.ones((2, 2), bool))
+        if up.sum() >= max(20, 0.4 * self.area.get(obj, 300.0)):
+            self.rise[obj] = (container, up, before[up])
+
     def confirm_placed(self, obj: str, container: str) -> bool:
         """After a release: remember it, look again, and say whether it is in the container."""
         self.placed[obj] = (container, self.area.get(obj, 300.0))
+        before = self.level.get(container)
         self._snap = None
+        if self.believed is not None:                            # let go over the opening and seen nowhere else: it is inside, also when nobody can make it out there
+            self.believed[obj] = container
+            self.snapshot()
+            return self.believed.get(obj) == container
+        self.snapshot()
+        self._note_rise(obj, container, before)
+        self.filled.pop(obj, None)
         ok, _ = self.holds_inside(obj, container)
+        if ok:
+            self.filled[obj] = (container, self._volume(container))
         return ok          # the memory stays: a piece that rests on the rim may drop out of sight (fixture volume) and still be in it
 
 
@@ -209,6 +314,8 @@ class PerceptionState:
 
     def where(self, name: str) -> str:
         _, table, contents = self.model.snapshot()
+        if self.model.believed and name in self.model.believed:
+            return f"in the {self.model.believed[name]}"
         if any(c.label == name for c in table):
             return "on the table"
         return next((f"in the {k}" for k, cs in contents.items() if any(c.label == name for c in cs) or self.model.placed.get(name, ("",))[0] == k), "not seen")
@@ -219,4 +326,5 @@ class PerceptionState:
         if not getattr(self.model, "free_look", False):
             return {}
         _, table, _ = self.model.snapshot()
-        return {c.label: ("on the table", (*(float(v) for v in c.centroid[:2]), 0.0)) for c in table if c.label and c.label != "unknown"}
+        put = self.model.believed or {}
+        return {c.label: ("on the table", (*(float(v) for v in c.centroid[:2]), 0.0)) for c in table if c.label and c.label != "unknown" and c.label not in put}

@@ -129,18 +129,19 @@ export function reduce(s: State, ev: Ev): State {
     }
     case "grip_check": {
       const last = ev.tries.at(-1), o = plain(ev.object);
-      let n = check(s, "gone", last.held ? "ok" : "bad", last.held ? "It has left its place" : "It is still there, or it slipped");
+      let n = check(s, "gone", last.held ? "ok" : "bad", last.held ? (last.still_there === null ? "The width fits, I look again after putting it down" : "It has left its place") : "It is still there, or it slipped");
       n = { ...n, title: last.held ? `Yes, I am holding the ${o}` : `I could not pick up the ${o}` };
       return add(n, ev, last.held ? `Holding the ${o}, fingers ${last.gap_mm} mm apart` : `Not holding the ${o} after ${ev.tries.length} ${ev.tries.length === 1 ? "try" : "tries"}`, last.held ? "good" : "bad");
     }
     case "skill": {
       if (ev.state !== "end") return s;
       const r = ev.result, ok = r.status === "success";
+      if (ev.name === "recover" && ok) return s;                    // only the arm going back to rest
       let n: State = s;
       if (ev.name.startsWith("place")) n = { ...check(s, "place", ok ? "ok" : "bad", ok ? "It is where it should be" : r.visual_diff || "It is not where it should be"), title: ok ? "That worked" : "That did not work" };
       if (ev.name === "make_room") n = check(s, "room", ok ? "ok" : "bad", ok ? big(r.visual_diff || "made room") : "Could not make room");
       if (ev.name !== "recover") n = at(n, "verdict");
-      const name = `${ev.name.replaceAll("_", " ")}(${Object.values(ev.args ?? {}).map((v) => plain(String(v))).join(", ")})`;
+      const name = `${ev.name.replaceAll("_", " ")}(${Object.values(ev.args ?? {}).map((v: any) => (v?.objs ? `place ${v.index + 1} of a row of ${v.objs.length}` : plain(String(v)))).join(", ")})`;
       return add(n, ev, `${name}: ${ok ? "worked" : r.failure_code}${r.visual_diff ? ". " + big(plain(r.visual_diff)) : ""}`, ok ? "plain" : "bad", JSON.stringify(r, null, 1));
     }
     case "replan":

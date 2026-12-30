@@ -70,6 +70,7 @@ class Executive:
         # failure code -> skill that may fix the cause; it gets the failed step's args. If it succeeds the
         # step is tried again even when its failure code is not retryable on its own. Add skills here as
         # the library grows (re-detect, re-grasp, ...); missing skills are simply skipped.
+        self.precheck = None      # precheck(relation) -> a failed SkillResult when it is pointless to begin, else None
         self.recoveries = dict(recoveries) if recoveries is not None else {FailureCode.COLLISION: ("make_room", "nudge")}
 
     def _emit(self, kind: str, **fields) -> None:
@@ -133,6 +134,10 @@ class Executive:
             return False, [result]
         for attempt in range(1, self.max_attempts + 1):
             failed = side = None
+            told = self.precheck(relation) if self.precheck else None
+            if told is not None:                               # pointless to begin (the container is full): nothing is touched
+                report.results.append(told)
+                return False, [*failures, told]
             for name, args in decompose(relation, self.flat):
                 before = self._snapshot()
                 result = self.dossier.check(name, args) if self.dossier else None

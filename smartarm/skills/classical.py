@@ -114,6 +114,10 @@ class ClassicalSkills(PlacingMixin, PushMixin, MakeRoomMixin):
 
     # ---- what is known about the objects: from the simulator's list, or (things set) only from what the camera has seen ----
     things = None                # perception/things.py Sight
+    trust_fingers = False      # carry on straight to the target when the fingers clearly hold something of the right width; the look after the release checks both steps
+    unsure = False             # the last pick lost the object from sight: open the hand only over the place it came from
+    origin = None              # where the thing in the hand was picked up (table coordinates)
+    full_above = 0.010         # what would stand this far above the rim (m) falls out: then the container is full
     on_step = None               # on_step(box, **facts): where the pick is now ("fingers", "gone"), for a display
     on_grasp = None              # on_grasp(name, grasp, try number): called when the depth pick has chosen a grip, for a display
 
@@ -397,7 +401,13 @@ class ClassicalSkills(PlacingMixin, PushMixin, MakeRoomMixin):
 
     # ---- skills -----------------------------------------------------------------------
     def pick(self, args: dict) -> SkillResult:
-        self.held_off, self.held_up = np.zeros(2), 0.0
+        self.held_off, self.held_up, self.origin = np.zeros(2), 0.0, None
+        r = self._pick(args)
+        if r.succeeded and self.world_model is not None:
+            self.world_model.taken(args["object"])
+        return r
+
+    def _pick(self, args: dict) -> SkillResult:
         name = args["object"]
         if self.depth_pick:
             if name in self._script_next:
@@ -433,6 +443,8 @@ class ClassicalSkills(PlacingMixin, PushMixin, MakeRoomMixin):
         if np.abs(arm.get_joint_targets()[:self.n_ik + 1] - self.home[:self.n_ik + 1]).max() > 0.05:
             self.recover({})                                   # the arm must not hide the table
         first: dict = {}
+        if self.things is not None:
+            self.things.handled = name
 
         def look(quick=False):
             frame, cands, disc = looker._discover(quick) if quick else looker._discover()
@@ -448,6 +460,7 @@ class ClassicalSkills(PlacingMixin, PushMixin, MakeRoomMixin):
             if d > 0.02:
                 return None
             first.setdefault("est", est)
+            self.origin = np.asarray(est.position[:2], float)
             first.update(now=est, frame=frame, cands=cands)
             return c.mask, frame, disc
 
@@ -658,12 +671,20 @@ class ClassicalSkills(PlacingMixin, PushMixin, MakeRoomMixin):
         if getattr(self, "_held_thin", False):
             z_release -= float(self.table_pinch["release_lower"])     # a thin object falls the shortest way: it hangs 1.5 cm below the pads and a fast landing goes through the thin floor
         z_hover = z_release + 0.04
+        if self.trust_fingers:                                # straight from where it was picked up: above everything that stands on the way
+            high = max(z_hover, self.over_all + self.held.half_height + self.held_up)
+            s = self.kin.solve_top_down(np.array([*c["center"], high]))
+            z_hover = high if s is not None and s[1] <= self.max_tilt else z_hover
         self.last_tilt = 0.0
         self.kin.roll = float(arm.get_joint_targets()[self.n_ik])
         # release over the centre while it is free (round fruit rolled over the rim more often when aimed elsewhere: 72/80 vs 75/80
         # full tidies, Dec 16); once something lies there, over the emptiest spot that fits, tried in order of room
         sol = down = spot = None
-        for spot in self._release_spots(container, name):
+        spots = self._release_spots(container, name)
+        if not spots:                                         # nothing is let go: `recover` puts it back on the table
+            return SkillResult.fail("place", args, FailureCode.CONTAINER_FULL, pre=pre, visual_diff=f"the {container} is full: {name} would lie above its rim and fall out",
+                                    retry_suggestion=f"another container for {name}, or take something out of the {container} first")
+        for spot in spots:
             sol = self.kin.solve_top_down(np.array([*spot, z_hover]))
             if sol is None or sol[1] > self.max_tilt:
                 continue
@@ -715,6 +736,9 @@ class ClassicalSkills(PlacingMixin, PushMixin, MakeRoomMixin):
         c = self.world.containers[container]
         centre = np.asarray(c["center"], float)
         own = self._size(name)["_extent"]
+        if self.things is not None and self.world_model is not None:      # camera only: by how high the contents stand in the last look
+            spot, above = self.world_model.free_spot(container, own)
+            return [] if above > self.full_above else [spot] if np.allclose(spot, centre) else [spot, centre]
         inside = [] if self.things is not None else [(p.position[:2], self.world.object_cfg[o]["_extent"]) for o, p in self.world.object_poses().items()
                   if o != name and self.world.is_in_container(o, container)]
 
@@ -858,9 +882,10 @@ class ClassicalSkills(PlacingMixin, PushMixin, MakeRoomMixin):
         t0 = self.world.data.time
         held, pre, slipped = self._held_ready(args, "recover") if self.held is not None else (None, {}, None)
         if held is not None and not slipped:
-            self._set_down(args, held, pre, t0)
-        elif self._holds_something():
+            self._set_down(args, held, pre, t0, near=self.origin)          # back where it came from, not under the hand in its rest position, where the camera cannot see it
+        elif self._holds_something() or self.unsure:
             self._set_down_unknown(args, t0)
+        self.unsure = False
         self.arm.set_gripper(1.0, 0.3)
         self.arm.move_to_joints(np.array([*self.home[:self.n_ik + 1], self.arm.gripper_open]))
         self.held = None

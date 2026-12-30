@@ -17,7 +17,10 @@ clips (tools/hold_to_talk.py on Windows, saved to audio_in/) both land in the sa
 from __future__ import annotations
 
 import argparse
+import sys
+from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))      # works from any folder and with any Python, installed or not
 from smartarm.config import REPO_ROOT, load_config
 
 

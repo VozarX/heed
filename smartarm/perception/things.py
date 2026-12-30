@@ -46,6 +46,8 @@ class Known:
 
 
 class Sight(GenericLocator):
+    _allowed = None              # {(outline, thing): may it be that one?} during a look, by where it lies (`_allow`)
+
     def __init__(self, world, eyes, real_depth=None, reserved=(), camera: str = "overhead", on_look=None):
         super().__init__(world, camera=camera, outliner=eyes, real_depth=real_depth, use_reference=False, by_label=True)
         self.eyes, self.reserved, self.on_look = eyes, RESERVED | set(world.containers) | set(world.regions) | set(reserved), on_look
@@ -53,6 +55,10 @@ class Sight(GenericLocator):
         self.namer = self._name_contents          # WorldModel names what it finds inside the containers with this
         self.stale, self.clear, self.looks = True, (lambda: True), 0
         self._last = None
+        self.handled, self.gripping = None, (lambda: False)      # what the arm last reached for, and whether the fingers are kept apart by something now
+        self.believed: dict[str, str] = {}                       # thing -> the container it was put in (shared with WorldModel)
+
+        self.closed = False                                      # True during a command: nothing new can come to the table, so what looks new is something known
 
     # ---- when to look -------------------------------------------------------------------------------------------------
     def watch(self, arm, home=None) -> None:
@@ -79,12 +85,13 @@ class Sight(GenericLocator):
 
     def look_again(self) -> None:
         """Somebody may have changed the table (a new command): the next question is answered with a fresh look."""
-        self.stale = True
+        self.stale, self.closed, self.handled = True, False, None
 
     def forget(self) -> None:
         """A new table: no thing on it is known."""
         self.known.clear()
-        self.stale, self._last = True, None
+        self.believed.clear()
+        self.stale, self._last, self.closed, self.handled = True, None, False, None
 
     # ---- looking ------------------------------------------------------------------------------------------------------
     def _discover(self, quick: bool = False):
@@ -100,7 +107,7 @@ class Sight(GenericLocator):
         self.stale = False
         self.looks += 1
         self._name(frame, cands, disc)
-        cands[:] = [c for c in cands if c.label != "unknown" or not self._in_container(c.centroid)]       # a rim, or what leans on it: WorldModel looks into the containers itself
+        cands[:] = [c for c in cands if c.label != "unknown" or not (self._in_container(c.centroid) or self.container_of(c))]       # a rim, or what leans on it: WorldModel looks into the containers itself
         if self.on_look is not None:
             self.on_look(self)
         return self._last
@@ -111,6 +118,25 @@ class Sight(GenericLocator):
             if np.hypot(*d) < k["inner_radius"] + 0.03 if k["shape"] == "circle" else bool((d < np.asarray(k["inner_half"]) + 0.03).all()):
                 return True
         return False
+
+    def container_of(self, c, share: float = 0.35) -> str | None:
+        """The container this outline lies in, or leans on: at least a third of it is above the opening."""
+        P = np.asarray(c.points, float)[:, :2] if getattr(c, "points", None) is not None and len(c.points) else np.atleast_2d(np.asarray(c.centroid, float)[:2])
+        for name, k in self.world.containers.items():
+            d = np.abs(P - np.asarray(k["center"], float))
+            if float((np.hypot(*d.T) < k["inner_radius"] if k["shape"] == "circle" else (d < np.asarray(k["inner_half"], float)).all(axis=1)).mean()) >= share:
+                return name
+        return None
+
+    def _allow(self, found: list[tuple], where: list, known: list) -> dict:
+        """Which outline may be which known thing, by where it lies: what sticks out of the bin is something that was put in the bin, not the ball that went missing
+        (Dec 30), and what lies on the table is first of all something that nobody put away."""
+        out = {}
+        for i, ((said, xy, _colour, _extent), box) in enumerate(zip(found, where)):
+            for k in known:
+                mine, inside, same = k.id == self.handled, self.believed.get(k.id), max([alike(said, k.said)] + [alike(said, a) for a in k.also])
+                out[i, k.id] = (inside == box or mine or inside is None and np.linalg.norm(k.xy - xy) < 0.03 or not self.closed and same > 0.5) if box else (inside is None or mine or same > 0.5)
+        return out
 
     def scan(self):
         frame, cands, _ = self._discover()
@@ -163,12 +189,39 @@ class Sight(GenericLocator):
         for i, f in enumerate(found):
             for j, k in enumerate(candidates):
                 c = self._cost(k, *f)
-                if c is not None:
+                if c is not None and (self._allowed is None or self._allowed[i, k.id]):
                     C[i, j] = c
         out: list = [None] * len(found)
         for i, j in zip(*linear_sum_assignment(C)):
             if C[i, j] < 99:
                 out[i] = candidates[j]
+        return out
+
+    def _who_else(self, found: list[tuple], was: list) -> list:
+        """The second round, during a command: what looks new must be something known that has fallen over, rolled away or come out of a container, because nobody
+        brings anything while the arm works (Dec 29: a bottle that had toppled became a new thing, and its old name counted as `in the bowl`)."""
+        if not self.closed:
+            return was
+        left = [k for k in self.known.values() if not any(k is w for w in was)]
+        open_ = [i for i, w in enumerate(was) if w is None]
+        if not left or not open_:
+            return was
+        gripping = bool(self.gripping())
+        C = np.full((len(open_), len(left)), 99.0)
+        for i, o in enumerate(open_):
+            said, xy, colour, extent = found[o]
+            for j, k in enumerate(left):
+                look, size, mine = float(np.abs(k.colour - colour).max()), abs(float(np.log(max(extent, 1e-3) / max(k.extent, 1e-3)))), k.id == self.handled
+                same = max([alike(said, k.said)] + [alike(said, a) for a in k.also])
+                fits = look < 0.25 and size < 0.5 if mine and gripping else mine or said != "thing" and look < (0.5 if same > 0 else 0.3)        # in the fingers: only something very like it can be it
+                if self._allowed is not None and self._boxes[o] and not self._allowed[o, k.id]:
+                    continue
+                if fits and not (said == "thing" and self._in_container(xy)):
+                    C[i, j] = look + 0.3 * size + 0.3 * (1 - same) + (1.0 if mine and gripping else 0.0 if mine else 0.3 if k.seen else 0.7)
+        out = list(was)
+        for i, j in zip(*linear_sum_assignment(C)):
+            if C[i, j] < 99:
+                out[open_[i]] = left[j]
         return out
 
     def _name(self, frame, cands, disc) -> None:
@@ -180,17 +233,22 @@ class Sight(GenericLocator):
             e = estimate_from_candidate("", c, disc.plane)
             found.append((said if share > 0.3 else "thing", np.asarray(e.position[:2], float), frame.rgb[c.mask].mean(0) / 255.0, float(np.hypot(e.half_length, e.half_width)) or 0.02))
             est.append(e)
-        was = self._match(found, list(self.known.values()))
+        boxes = self._boxes = [self.container_of(c) for c in cands]
+        self._allowed = self._allow(found, boxes, list(self.known.values()))
+        was = self._who_else(found, self._match(found, list(self.known.values())))
+        began, self.closed, self._allowed = self.closed, True, None
         for k in self.known.values():
             k.seen = False
-        for c, (said, xy, colour, extent), e, k in zip(cands, found, est, was):
-            if k is None and said == "thing":                 # something stands there that the vision model has not named: not a thing to plan with
+        for c, (said, xy, colour, extent), e, k, box in zip(cands, found, est, was, boxes):
+            if k is None and (said == "thing" or box and began):                 # something stands there that the vision model has not named: not a thing to plan with
                 c.label, c.label_score, c.destination, c.touch = "unknown", 0.0, None, False
                 continue
             if k is None:
                 k = Known(self._new_id(said), said, xy, colour, extent, float(e.resting_z))
                 self.known[k.id] = k
             k.xy, k.colour, k.seen = xy, colour, True
+            if abs(np.log(extent / max(k.extent, 1e-3))) > 0.5:      # it lies down now, or stands up
+                k.extent, k.rest_z = extent, float(e.resting_z)
             if said != "thing":
                 k.also.add(said)
             c.label, c.label_score, c.destination, c.touch = k.id, 1.0, None, bool(may_move(" ".join([k.id, *k.also])))
@@ -208,7 +266,10 @@ class Sight(GenericLocator):
                 continue
             real.append(c)
             for said, _ in inside:
-                away = [k for k in self.known.values() if not k.seen and max([alike(said, k.said)] + [alike(said, a) for a in k.also]) > 0]
+                box = self.container_of(c, 0.0)
+                like = {k.id: max([alike(said, k.said)] + [alike(said, a) for a in k.also]) for k in self.known.values() if self.believed.get(k.id, box) == box}
+                top = max(like.values(), default=0)
+                away = [k for k in self.known.values() if not k.seen and top > 0 and like.get(k.id, 0) == top]      # "dark red ball" is not the missing gray ball while a dark red one is known
                 if away:
                     colour = frame.rgb[c.mask].mean(0) / 255.0
                     c.label, c.label_score = min(away, key=lambda k: float(np.abs(k.colour - colour).max())).id, 0.8

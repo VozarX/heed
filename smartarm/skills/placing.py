@@ -152,7 +152,7 @@ class PlacingMixin:
     def _set_down_unknown(self, args: dict, t0: float) -> None:
         """Lower what the fingers hold to the height at which they closed on it, then let go."""
         self.held, self.held_up, self.hand_offset = None, 0.0, np.zeros(2)
-        for spot in self._table_spots(None)[:3]:
+        for spot in self._table_spots(None, near=self.origin)[:3]:
             if self._release_over(args, "recover", spot, self.grip_z + 0.003, {}, t0) is None:
                 break
 
@@ -221,9 +221,38 @@ class PlacingMixin:
         k = align["index"] * self.line_spacing
         return np.array([ox + k, oy]) if align["axis"] == "x" else np.array([ox, oy + k])
 
+    def _roomy_line(self, axis: str, objs: tuple) -> tuple:
+        """The same for an arm whose reach is known from its own kinematics (`row_area`): the row that leaves most room and carries the things the shortest way. Sets
+        the spacing by the widest thing in it, with room for the fingers between."""
+        x0, x1, y0, y1 = self.row_area
+        sizes = [self._size(o)["_extent"] for o in objs]
+        now = [self.plan_locate(o) for o in objs]
+        now = [None if e is None else np.asarray(e.position[:2], float) for e in now]
+        rest = [o for o in self._others(None) if not any(p is not None and np.linalg.norm(p - o[0]) < 0.005 for p in now)]
+        step = self.line_spacing = float(np.clip(2 * max(sizes) + 0.03, 0.055, 0.14))
+        u = np.array([1.0, 0.0]) if axis == "x" else np.array([0.0, 1.0])
+        starts = [np.array([x, y]) for x in np.arange(x0, x1, 0.02) for y in np.arange(y0, y1, 0.02)] + [p - k * step * u for k, p in enumerate(now) if p is not None]
+        best, best_score = None, -np.inf
+        for o in starts:
+            slots = [o + k * step * u for k in range(len(objs))]
+            if not all(x0 <= s[0] <= x1 and y0 <= s[1] <= y1 for s in slots):
+                continue
+            gap = min(self._free_gap(s, r, rest + [(p, q) for p, q in zip(now[k + 1:], sizes[k + 1:]) if p is not None]) for k, (s, r) in enumerate(zip(slots, sizes)))
+            if gap < 0.006:
+                continue
+            way = float(np.mean([0.0 if p is None else np.linalg.norm(s - p) for s, p in zip(slots, now)]))
+            score = min(gap, 0.03) - 0.1 * way
+            if score > best_score:
+                best, best_score = (float(o[0]), float(o[1])), score
+        return best or self.line_origin[axis]
+
+    row_area = None            # (x0, x1, y0, y1): where a row may lie; None: the SO-101's lines
+
     def _choose_line(self, axis: str, objs: tuple, name: str) -> tuple:
         """Best row origin: every slot in the arm's reach, then the most clearance from all objects and containers (the row's own objects
         count too: one lying in a slot blocks it until it is moved), then closest to the middle of the table."""
+        if self.row_area is not None:
+            return self._roomy_line(axis, objs)
         n = len(objs)
         own = self._size(name)["_extent"] if name else 0.025
         others = self._others(name)

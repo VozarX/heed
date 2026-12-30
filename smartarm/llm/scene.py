@@ -33,6 +33,7 @@ class SceneDescription:
     containers: dict = field(default_factory=dict)     # name -> (x, y)
     regions: tuple = ()
     fixtures: tuple = ()           # things with an open/closed state (drawer, lid)
+    lost: tuple = ()               # known things that are in no picture and in no container
     unknown: int = 0               # objects the camera sees but cannot name
     steps: tuple = (0.16, 0.30)    # see _where
 
@@ -52,6 +53,8 @@ class SceneDescription:
             lines.append("Regions: " + ", ".join(self.regions))
         if self.fixtures:
             lines.append("Things that open and close: " + ", ".join(self.fixtures))
+        if self.lost:
+            lines.append("Out of sight (they were on the table before; HEED cannot find them now, so leave them out of the goal and say so): " + ", ".join(self.lost))
         if self.unknown:
             lines.append(f"Unnamed objects the camera sees but cannot identify: {self.unknown} (they cannot be used in a goal)")
         return "\n".join(lines)
@@ -66,19 +69,26 @@ class SceneDescription:
         """From a WorldModel: its (cached) snapshot of the table and the contents of each container."""
         _frame, cands, contents = model.snapshot()
         w = model.world
-        things, unknown = [], 0
+        things, unknown, put = [], 0, dict(getattr(model, "believed", None) or {})
         for c in cands:
+            if c.label in put:
+                continue
             if c.label and c.label != "unknown":
                 things.append(Thing(c.label, tuple(float(v) for v in c.centroid[:2]), None, c.label in flat))
             else:
                 unknown += 1
         for container, cs in contents.items():
+            things += [Thing(o, None, container, o in flat) for o, k in put.items() if k == container]
             for c in cs:
+                if c.label in put:
+                    continue
                 if c.label and c.label != "unknown":
                     things.append(Thing(c.label, None, container, c.label in flat))
                 else:
                     unknown += 1
-        return cls(things, {k: tuple(float(v) for v in c["center"]) for k, c in w.containers.items()}, tuple(w.regions), tuple(fixtures), unknown)
+        named = {t.name for t in things}
+        lost = tuple(k for k in getattr(model.locator, "known", {}) if k not in named) if getattr(model, "believed", None) is not None else ()
+        return cls(things, {k: tuple(float(v) for v in c["center"]) for k, c in w.containers.items()}, tuple(w.regions), tuple(fixtures), lost, unknown)
 
     @classmethod
     def from_truth(cls, world, names=None, flat=(), fixtures=(), extra=()) -> "SceneDescription":

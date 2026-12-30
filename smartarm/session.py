@@ -76,7 +76,9 @@ class Session:
             out.reply = plan.say or "Sorry, I could not turn that into something I can do."
             self.log.append(out)
         elif self.guard is not None and (why := self.guard(plan.goal, sentence)):
-            plan.goal, out.reply = None, why
+            plan.goal, out.reply, out.question = None, why, why.endswith("?")
+            if self.history:                                  # the model must know that its plan was not carried out, or a "yes" means nothing to it
+                self.history[-1] = ("assistant", __import__("json").dumps({"say": why, "goal": []}))
             self.log.append(out)
         return plan, out
 
